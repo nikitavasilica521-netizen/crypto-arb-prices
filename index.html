@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>Crypto Arbitrage Scanner</title>
+<style>
+  :root{
+    --blue:#2563eb; --blue2:#3b82f6; --blue-dark:#1e40af;
+    --green:#16a34a; --green-bg:#dcfce7; --red:#dc2626; --red-bg:#fee2e2;
+    --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --card:#ffffff; --soft:#f1f5f9;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#fff;color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-text-size-adjust:100%}
+  .wrap{max-width:780px;margin:0 auto;padding:12px 12px 90px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px 12px}
+  h1{font-size:20px;margin:0;letter-spacing:-.3px}
+  h1 span{color:var(--blue)}
+  .live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .dot{width:9px;height:9px;border-radius:50%;background:#94a3b8}
+  .dot.on{background:var(--green);box-shadow:0 0 0 0 rgba(22,163,74,.6);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.55)}70%{box-shadow:0 0 0 8px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+
+  /* 3D buttons */
+  .btn{appearance:none;border:none;cursor:pointer;font:inherit;font-weight:700;color:#fff;
+    background:linear-gradient(180deg,var(--blue2),var(--blue));
+    border-radius:12px;padding:11px 16px;
+    box-shadow:0 5px 0 var(--blue-dark),0 8px 16px rgba(37,99,235,.28);
+    transform:translateY(0);transition:transform .06s,box-shadow .06s,filter .1s;
+    -webkit-tap-highlight-color:transparent;user-select:none}
+  .btn:active,.btn.pressed{transform:translateY(4px);box-shadow:0 1px 0 var(--blue-dark),0 3px 6px rgba(37,99,235,.25)}
+  .btn.light{color:var(--blue);background:linear-gradient(180deg,#fff,#eef4ff);
+    box-shadow:0 5px 0 #bfd3fb,0 8px 14px rgba(37,99,235,.12);border:1px solid #cfe0ff}
+  .btn.light:active,.btn.light.pressed{box-shadow:0 1px 0 #bfd3fb,0 3px 6px rgba(37,99,235,.1)}
+  .btn.sm{padding:7px 11px;font-size:13px;border-radius:10px;box-shadow:0 4px 0 var(--blue-dark),0 6px 10px rgba(37,99,235,.22)}
+  .btn.light.sm{box-shadow:0 4px 0 #bfd3fb,0 6px 10px rgba(37,99,235,.1)}
+  .btn.sm:active{transform:translateY(3px)}
+  .btn.green{background:linear-gradient(180deg,#22c55e,var(--green));box-shadow:0 5px 0 #166534,0 8px 16px rgba(22,163,74,.28)}
+  .btn.green:active{box-shadow:0 1px 0 #166534}
+
+  .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0 16px}
+  .tabs .btn{padding:10px 6px;font-size:14px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px;
+    box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px rgba(15,23,42,.05)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600;flex:1;min-width:110px}
+  input,select{font:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+  input:focus,select:focus{outline:none;border-color:var(--blue2);box-shadow:0 0 0 3px rgba(59,130,246,.18)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+  .pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .pill.pos{background:var(--green-bg)} .pill.neg{background:var(--red-bg)} .pill.gray{background:var(--soft);color:var(--muted)}
+
+  .exgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .ex{border:1px solid var(--line);border-radius:14px;padding:12px;background:linear-gradient(180deg,#fff,#f8fbff)}
+  .ex h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+  .kv{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
+  .kv b{font-variant-numeric:tabular-nums}
+  .best{display:flex;flex-direction:column;gap:10px}
+  .big{font-size:30px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+  .route{font-size:15px;line-height:1.5}
+  .route b{color:var(--blue)}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+  td{padding:10px 6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  tr.click{cursor:pointer} tr.click:active{background:#eef4ff}
+  td.r,th.r{text-align:right}
+
+  .spark{width:100%;height:60px;display:block}
+  .hide{display:none!important}
+
+  /* Deal window */
+  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+  .sheet{background:#fff;width:100%;max-width:780px;max-height:94vh;overflow:auto;border-radius:22px 22px 0 0;
+    padding:16px 14px 40px;animation:up .22s ease-out;box-shadow:0 -10px 40px rgba(15,23,42,.25)}
+  @media(min-width:800px){.overlay{align-items:center}.sheet{border-radius:22px;max-height:90vh}}
+  @keyframes up{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+  .sheet h2{margin:0;font-size:20px}
+  .sec{margin-top:16px}
+  .sec h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .result{border-radius:14px;padding:12px;border:1px solid var(--line)}
+  .result.pos{background:var(--green-bg);border-color:#bbf7d0}
+  .result.neg{background:var(--red-bg);border-color:#fecaca}
+  .result .big{font-size:24px}
+  .steps{margin:0;padding-left:20px;font-size:14px;line-height:1.6}
+  .warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-size:13px}
+  .net{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;font-size:13px}
+  .net.best{border-color:var(--blue2);background:#f5f9ff}
+  .toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:80;background:var(--green);color:#fff;
+    padding:12px 16px;border-radius:14px;font-weight:700;box-shadow:0 10px 30px rgba(22,163,74,.4);max-width:92vw;text-align:center}
+  a{color:var(--blue)}
+  .links{display:flex;gap:8px;flex-wrap:wrap}
+  .links a{text-decoration:none}
+  footer{font-size:11px;color:var(--muted);text-align:center;margin-top:20px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Crypto <span>Arbitrage</span></h1>
+    <div class="live"><div class="dot" id="liveDot"></div><span id="liveTxt">starting…</span></div>
+  </header>
+
+  <div class="tabs">
+    <button class="btn" data-tab="coin">Coin</button>
+    <button class="btn light" data-tab="scan">Scanner</button>
+    <button class="btn light" data-tab="set">Settings</button>
+  </div>
+
+  <!-- COIN TAB -->
+  <section id="tab-coin">
+    <div class="card">
+      <div class="row">
+        <label class="f" style="flex:2">Coin
+          <input id="coinIn" value="TRX" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="f">Trade size (USDT)
+          <input id="sizeIn" type="number" inputmode="decimal" value="500" min="1">
+        </label>
+        <button class="btn" id="goBtn" style="align-self:flex-end">Show</button>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div class="card best" id="bestCard">
+      <div class="muted small">Best opportunity right now · <span id="coinLbl">TRX</span>/USDT</div>
+      <div class="big" id="bestNet">—</div>
+      <div class="route" id="bestRoute">Loading prices…</div>
+      <div class="row">
+        <span class="pill gray" id="bestGap">gap —</span>
+        <span class="pill gray" id="bestUsd">— USDT</span>
+        <span class="pill gray" id="bestDur">—</span>
+      </div>
+      <svg class="spark" id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+      <button class="btn green" id="bestOpen">Open deal ▸</button>
+    </div>
+
+    <div class="card">
+      <div class="exgrid" id="exGrid"></div>
+    </div>
+
+    <div class="card">
+      <div class="muted small" style="margin-bottom:6px">All routes at your trade size (after trading fees). Tap one to open the deal.</div>
+      <table>
+        <thead><tr><th>Buy → Sell</th><th class="r">Gap</th><th class="r">Net</th><th class="r">$</th></tr></thead>
+        <tbody id="routes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SCANNER TAB -->
+  <section id="tab-scan" class="hide">
+    <div class="card">
+      <div class="row">
+        <label class="f">Min 24h volume (USDT)
+          <input id="volIn" type="number" inputmode="decimal" value="100000">
+        </label>
+        <label class="f">Max gap % (hide fakes)
+          <input id="maxGapIn" type="number" inputmode="decimal" value="20">
+        </label>
+      </div>
+      <div class="muted small" style="margin-top:8px">Uses the top price only. Tap a row to check it against the real order book.</div>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Coin</th><th>Buy → Sell</th><th class="r">Net</th><th class="r">Lasting</th></tr></thead>
+        <tbody id="scanRows"><tr><td colspan="4" class="muted">Scanning…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SETTINGS TAB -->
+  <section id="tab-set" class="hide">
+    <div class="card">
+      <h4 style="margin:0 0 10px">Your trading fees (taker %)</h4>
+      <div class="row" id="feeInputs"></div>
+      <div class="muted small" style="margin-top:8px">Lower these if you have a VIP level or pay fees with the exchange token.</div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <label class="f">Alert when net profit ≥ (%)
+          <input id="targetIn" type="number" inputmode="decimal" value="0.8" step="0.1">
+        </label>
+        <label class="f">Refresh every
+          <select id="refreshIn"><option value="15">15 seconds</option><option value="30">30 seconds</option></select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn light" id="soundBtn">🔔 Sound: ON</button>
+        <button class="btn light" id="testSound">Test sound</button>
+      </div>
+    </div>
+    <div class="card small muted">
+      Live data: Binance, Bitget, OKX (prices + order books), Bybit (live order book).<br>
+      MEXC and KuCoin block websites from reading prices; they can be added with a small relay server.
+    </div>
+  </section>
+
+  <footer>Information only. Not financial advice. Prices change fast — always confirm on the exchange before trading.</footer>
+</div>
+
+<div class="overlay hide" id="deal"><div class="sheet" id="dealSheet"></div></div>
+
+<script>
+"use strict";
+/* ============================ CONFIG ============================ */
+const EX = {
+  binance:{name:"Binance", fee:0.1, trade:c=>`https://www.binance.com/en/trade/${c}_USDT?type=spot`},
+  bitget:{name:"Bitget", fee:0.1, trade:c=>`https://www.bitget.com/spot/${c}USDT`},
+  okx:   {name:"OKX",    fee:0.1, trade:c=>`https://www.okx.com/trade-spot/${c.toLowerCase()}-usdt`},
+  bybit: {name:"Bybit",  fee:0.1, trade:c=>`https://www.bybit.com/trade/spot/${c}/USDT`},
+};
+const EXS = Object.keys(EX);
+const CHIPS = ["TRX","BTC","ETH","SOL","XRP","DOGE","TON","SUI","PEPE","LTC"];
+const SIZES = [100,250,500,1000,2500,5000,10000,25000,50000];
+
+/* ============================ STATE ============================ */
+const S = {
+  coin:"TRX", size:500, target:0.8, refresh:15, sound:true,
+  fees:{binance:0.1, bitget:0.1, okx:0.1, bybit:0.1},
+  minVol:100000, maxGap:20,
+  books:{},          // ex -> {bids:[[p,q]], asks:[[p,q]], ts, err}
+  coinInfo:null,     // Bitget chain info for current coin
+  hist:[],           // [{t, net}] for best route of current coin
+  bestKey:null, bestSince:null,
+  scanSeen:{},       // key -> first time net>0
+  alerted:{},        // key -> last alert time
+  deal:null,         // {buy, sell, mode, wfee}
+  tab:"coin",
+};
+function loadSettings(){
+  try{
+    const s = JSON.parse(localStorage.getItem("arbSettings")||"{}");
+    for(const k of ["coin","size","target","refresh","sound","minVol","maxGap"]) if(s[k]!==undefined) S[k]=s[k];
+    if(s.fees) Object.assign(S.fees, s.fees);
+  }catch(e){}
+}
+function saveSettings(){
+  try{
+    localStorage.setItem("arbSettings", JSON.stringify({coin:S.coin,size:S.size,target:S.target,refresh:S.refresh,
+      sound:S.sound,fees:S.fees,minVol:S.minVol,maxGap:S.maxGap}));
+  }catch(e){}
+}
+
+/* ============================ HELPERS ============================ */
+const $ = id => document.getElementById(id);
+function fmtP(p){
+  if(p==null||!isFinite(p)) return "—";
+  if(p>=1000) return p.toLocaleString("en-US",{maximumFractionDigits:2});
+  if(p>=1) return p.toFixed(4);
+  return Number(p.toPrecision(5)).toString();
+}
+const fmtPct = x => (x==null||!isFinite(x)) ? "—" : (Math.abs(x)<0.00005 ? "0.00%" : (x>=0?"+":"−")+Math.abs(x*100).toFixed(2)+"%");
+const fmtUsd = x => (x==null||!isFinite(x)) ? "—" : (x>=0?"+":"−")+"$"+Math.abs(x).toFixed(2);
+const fmtNum = (x,d=4) => (x==null||!isFinite(x)) ? "—" : Number(x.toFixed(d)).toLocaleString("en-US",{maximumFractionDigits:d});
+const cls = x => x==null||!isFinite(x) ? "" : (x>=0?"pos":"neg");
+function fmtDur(ms){
+  if(ms==null) return "—";
+  const s=Math.floor(ms/1000); if(s<60) return s+"s";
+  const m=Math.floor(s/60); if(m<60) return m+"m "+(s%60)+"s";
+  return Math.floor(m/60)+"h "+(m%60)+"m";
+}
+async function getJSON(url, ms=8000){
+  const ctl = new AbortController(); const t=setTimeout(()=>ctl.abort(),ms);
+  try{ const r = await fetch(url,{signal:ctl.signal,cache:"no-store"}); if(!r.ok) throw new Error((r.status===400||r.status===404)?"not listed":"HTTP "+r.status); return await r.json(); }
+  finally{ clearTimeout(t); }
+}
+const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ============================ ORDER BOOK MATH ============================ */
+function walkBuy(asks, usdt){          // spend usdt -> {qty, spent, avg, full}
+  let qty=0, spent=0;
+  for(const [p,q] of asks){
+    const cost=p*q;
+    if(spent+cost>=usdt){ const part=(usdt-spent)/p; qty+=part; spent=usdt; return {qty,spent,avg:spent/qty,full:true}; }
+    qty+=q; spent+=cost;
+  }
+  return {qty,spent,avg:qty?spent/qty:null,full:false};
+}
+function walkSell(bids, qty){          // sell qty -> {sold, got, avg, full}
+  let sold=0, got=0;
+  for(const [p,q] of bids){
+    if(sold+q>=qty){ got+=(qty-sold)*p; sold=qty; return {sold,got,avg:got/sold,full:true}; }
+    sold+=q; got+=q*p;
+  }
+  return {sold,got,avg:sold?got/sold:null,full:false};
+}
+function calcRoute(buy, sell, size, wfee=0){
+  const A=S.books[buy], B=S.books[sell];
+  if(!A||!B||A.err||B.err||!A.asks?.length||!B.bids?.length) return null;
+  const fa=S.fees[buy]/100, fb=S.fees[sell]/100;
+  const b=walkBuy(A.asks,size); if(!b.qty) return null;
+  const qtyNet=b.qty*(1-fa);
+  const s=walkSell(B.bids,qtyNet);
+  const out=s.got*(1-fb);
+  const net=out-b.spent;
+  let tNet=null,tOut=null,tQty=null,ts=null;
+  if(wfee!=null){
+    tQty=qtyNet-wfee;
+    if(tQty>0){ ts=walkSell(B.bids,tQty); tOut=ts.got*(1-fb); tNet=tOut-b.spent; }
+  }
+  const gap=B.bids[0][0]/A.asks[0][0]-1;
+  return {buy,sell,size,spent:b.spent,qty:b.qty,qtyNet,avgBuy:b.avg,avgSell:s.avg,out,net,pct:net/b.spent,
+    fullBuy:b.full,fullSell:s.full,gap,feeA:fa,feeB:fb,
+    wfee,tQty,tOut,tNet,tPct:tNet!=null?tNet/b.spent:null,
+    topAsk:A.asks[0][0],topBid:B.bids[0][0]};
+}
+function allRoutes(size){
+  const out=[];
+  for(const a of EXS) for(const b of EXS){ if(a===b) continue; const r=calcRoute(a,b,size); if(r) out.push(r); }
+  return out.sort((x,y)=>y.pct-x.pct);
+}
+function maxProfitableSize(buy,sell){
+  let best=null, last=null;
+  for(const sz of SIZES){
+    const r=calcRoute(buy,sell,sz); if(!r||!r.fullBuy||!r.fullSell) break;
+    if(r.net>0){ last={size:sz,net:r.net,pct:r.pct}; if(!best||r.net>best.net) best=last; }
+  }
+  return {maxSize:last, bestUsd:best};
+}
+
+/* ============================ DATA: ORDER BOOKS ============================ */
+const num = a => a.map(x=>[+x[0],+x[1]]);
+async function bookBinance(c){
+  const j=await getJSON(`https://data-api.binance.vision/api/v3/depth?symbol=${c}USDT&limit=50`);
+  if(!j.bids) throw new Error("not listed");
+  return {bids:num(j.bids),asks:num(j.asks)};
+}
+async function bookBitget(c){
+  const j=await getJSON(`https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${c}USDT&limit=50`);
+  if(j.code!=="00000"||!j.data) throw new Error(j.msg||"not listed");
+  return {bids:num(j.data.bids),asks:num(j.data.asks)};
+}
+async function bookOkx(c){
+  const j=await getJSON(`https://www.okx.com/api/v5/market/books?instId=${c}-USDT&sz=50`);
+  if(j.code!=="0"||!j.data?.length) throw new Error(j.msg||"not listed");
+  return {bids:num(j.data[0].bids),asks:num(j.data[0].asks)};
+}
+async function refreshBooks(){
+  const c=S.coin;
+  const jobs={binance:bookBinance, bitget:bookBitget, okx:bookOkx};
+  await Promise.all(Object.entries(jobs).map(async([ex,fn])=>{
+    try{ const b=await fn(c); if(c!==S.coin) return; S.books[ex]={...b,ts:Date.now()}; }
+    catch(e){ if(c!==S.coin) return; S.books[ex]={err:shortErr(e),ts:Date.now()}; }
+  }));
+}
+function shortErr(e){
+  const m=String(e&&e.message||e);
+  if(/abort/i.test(m)) return "timeout";
+  if(/fetch|network|load failed/i.test(m)) return "blocked";
+  if(/exist|not|invalid|40034|51001/i.test(m)) return "not listed";
+  return m.slice(0,30);
+}
+
+/* Bybit: live order book over WebSocket (no browser restrictions) */
+const BY = {ws:null, coin:null, bids:new Map(), asks:new Map(), ping:null, timer:null, gotData:false};
+function bybitConnect(){
+  bybitClose();
+  const c=S.coin; BY.coin=c; BY.bids=new Map(); BY.asks=new Map(); BY.gotData=false;
+  S.books.bybit={err:"connecting",ts:Date.now()};
+  let ws;
+  try{ ws=new WebSocket("wss://stream.bybit.com/v5/public/spot"); }catch(e){ S.books.bybit={err:"blocked"}; return; }
+  BY.ws=ws;
+  ws.onopen=()=>{
+    ws.send(JSON.stringify({op:"subscribe",args:[`orderbook.50.${c}USDT`]}));
+    BY.ping=setInterval(()=>{try{ws.send('{"op":"ping"}')}catch(e){}},18000);
+  };
+  ws.onmessage=ev=>{
+    let m; try{m=JSON.parse(ev.data)}catch(e){return}
+    if(m.op==="subscribe"&&m.success===false){ S.books.bybit={err:"not listed"}; render(); return; }
+    if(!m.topic||!m.data) return;
+    const d=m.data;
+    if(m.type==="snapshot"){ BY.bids.clear(); BY.asks.clear(); }
+    for(const [p,q] of d.b||[]){ +q===0?BY.bids.delete(p):BY.bids.set(p,+q); }
+    for(const [p,q] of d.a||[]){ +q===0?BY.asks.delete(p):BY.asks.set(p,+q); }
+    BY.gotData=true;
+    S.books.bybit={
+      bids:[...BY.bids].map(([p,q])=>[+p,q]).sort((x,y)=>y[0]-x[0]).slice(0,50),
+      asks:[...BY.asks].map(([p,q])=>[+p,q]).sort((x,y)=>x[0]-y[0]).slice(0,50),
+      ts:Date.now(), live:true};
+  };
+  ws.onclose=()=>{ clearInterval(BY.ping); if(BY.ws===ws){ BY.timer=setTimeout(()=>{ if(BY.coin===S.coin) bybitConnect(); },5000); } };
+  ws.onerror=()=>{ if(!BY.gotData) S.books.bybit={err:"blocked"}; };
+  setTimeout(()=>{ if(BY.ws===ws&&!BY.gotData&&S.books.bybit?.err==="connecting"){ S.books.bybit={err:"no data"}; render(); } },12000);
+}
+function bybitClose(){
+  clearInterval(BY.ping); clearTimeout(BY.timer);
+  if(BY.ws){ const w=BY.ws; BY.ws=null; try{w.close()}catch(e){} }
+}
+
+/* Bitget network / withdrawal info (public) */
+async function loadCoinInfo(){
+  const c=S.coin; S.coinInfo=null;
+  try{
+    const j=await getJSON(`https://api.bitget.com/api/v2/spot/public/coins?coin=${c}`);
+    if(c!==S.coin) return;
+    const d=j.data&&j.data[0];
+    if(!d){ S.coinInfo={chains:[]}; return; }
+    S.coinInfo={chains:(d.chains||[]).map(x=>({
+      chain:x.chain, withdraw:x.withdrawable==="true", deposit:x.rechargeable==="true",
+      fee:+x.withdrawFee + +(x.extraWithdrawFee||0), minW:+x.minWithdrawAmount,
+      confirm:+x.withdrawConfirm, tag:x.needTag==="true", contract:x.contractAddress, congestion:x.congestion
+    }))};
+  }catch(e){ if(c===S.coin) S.coinInfo={chains:[],err:true}; }
+}
+function cheapestChain(){
+  const ch=(S.coinInfo?.chains||[]).filter(x=>x.withdraw&&x.deposit);
+  if(!ch.length) return null;
+  return ch.reduce((a,b)=>a.fee<=b.fee?a:b);
+}
+
+/* ============================ DATA: SCANNER ============================ */
+async function scanTickers(){
+  const res={};
+  const put=(ex,base,bid,ask,vol)=>{ if(!(bid>0&&ask>0)) return; (res[base]??={})[ex]={bid,ask,vol}; };
+  const st={};
+  await Promise.all([
+    getJSON("https://data-api.binance.vision/api/v3/ticker/24hr",12000).then(j=>{
+      for(const t of j||[]){ if(!t.symbol.endsWith("USDT")||+t.count===0) continue; put("binance",t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume); }
+      st.binance="ok";
+    }).catch(()=>st.binance="err"),
+    getJSON("https://api.bitget.com/api/v2/spot/market/tickers",10000).then(j=>{
+      for(const t of j.data||[]){ if(!t.symbol.endsWith("USDT")) continue; put("bitget",t.symbol.slice(0,-4),+t.bidPr,+t.askPr,+t.usdtVolume||+t.quoteVolume); }
+      st.bitget="ok";
+    }).catch(()=>st.bitget="err"),
+    getJSON("https://www.okx.com/api/v5/market/tickers?instType=SPOT",10000).then(j=>{
+      for(const t of j.data||[]){ if(!t.instId.endsWith("-USDT")) continue; put("okx",t.instId.slice(0,-5),+t.bidPx,+t.askPx,+t.volCcy24h); }
+      st.okx="ok";
+    }).catch(()=>st.okx="err"),
+    getJSON("https://api.bybit.com/v5/market/tickers?category=spot",10000).then(j=>{
+      for(const t of j.result?.list||[]){ if(!t.symbol.endsWith("USDT")) continue; put("bybit",t.symbol.slice(0,-4),+t.bid1Price,+t.ask1Price,+t.turnover24h); }
+      st.bybit="ok";
+    }).catch(()=>st.bybit="err"),
+  ]);
+  const rows=[], now=Date.now(), seenNow={};
+  const SKIP=/(\d+[LS]|UP|DOWN|BULL|BEAR)$/;
+  for(const [base,per] of Object.entries(res)){
+    if(SKIP.test(base)) continue;
+    const exs=Object.keys(per); if(exs.length<2) continue;
+    for(const a of exs) for(const b of exs){
+      if(a===b) continue;
+      const A=per[a], B=per[b];
+      if(A.vol<S.minVol||B.vol<S.minVol) continue;
+      const gap=B.bid/A.ask-1;
+      if(gap<=0||gap*100>S.maxGap) continue;
+      const net=(B.bid*(1-S.fees[b]/100)*(1-S.fees[a]/100))/A.ask-1;
+      const key=`${base}|${a}|${b}`;
+      if(net>0){ seenNow[key]=S.scanSeen[key]||now; }
+      rows.push({base,buy:a,sell:b,gap,net,key,ask:A.ask,bid:B.bid});
+    }
+  }
+  S.scanSeen=seenNow;
+  rows.sort((x,y)=>y.net-x.net);
+  return {rows:rows.slice(0,40),st};
+}
+
+/* ============================ RENDER ============================ */
+function renderChips(){
+  $("chips").innerHTML=CHIPS.map(c=>`<button class="btn ${c===S.coin?"":"light"} sm" data-coin="${c}">${c}</button>`).join("");
+}
+function renderExchanges(){
+  $("exGrid").innerHTML=EXS.map(ex=>{
+    const b=S.books[ex];
+    if(!b||b.err){
+      const e=b?.err||"loading";
+      return `<div class="ex"><h3>${EX[ex].name}<span class="pill ${e==="connecting"||e==="loading"?"gray":"neg"}">${esc(e)}</span></h3>
+        <div class="muted small">${e==="not listed"?`${S.coin} is not traded here`:e==="connecting"||e==="loading"?"Loading…":"Can't load prices right now"}</div></div>`;
+    }
+    const bid=b.bids[0]?.[0], ask=b.asks[0]?.[0];
+    const vb=walkBuy(b.asks,S.size), vs=walkSell(b.bids,S.size/(ask||1));
+    const age=Math.round((Date.now()-b.ts)/1000);
+    return `<div class="ex"><h3>${EX[ex].name}<span class="pill pos">${b.live?"live":age+"s"}</span></h3>
+      <div class="kv"><span class="muted">Buy (ask)</span><b>${fmtP(ask)}</b></div>
+      <div class="kv"><span class="muted">Sell (bid)</span><b>${fmtP(bid)}</b></div>
+      <div class="kv"><span class="muted">Avg buy $${S.size}</span><b>${fmtP(vb.avg)}${vb.full?"":" ⚠"}</b></div>
+      <div class="kv"><span class="muted">Avg sell $${S.size}</span><b>${fmtP(vs.avg)}${vs.full?"":" ⚠"}</b></div></div>`;
+  }).join("");
+}
+function renderSpark(){
+  const h=S.hist.slice(-120), svg=$("spark");
+  if(h.length<2){ svg.innerHTML=""; return; }
+  const vals=h.map(x=>x.net*100), mn=Math.min(0,...vals), mx=Math.max(0,...vals), rng=(mx-mn)||1;
+  const X=i=>i/(h.length-1)*300, Y=v=>58-(v-mn)/rng*56;
+  const pts=vals.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const last=vals[vals.length-1];
+  svg.innerHTML=`<line x1="0" x2="300" y1="${Y(0)}" y2="${Y(0)}" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+    <polyline fill="none" stroke="${last>=0?"#16a34a":"#dc2626"}" stroke-width="2.2" points="${pts}"/>`;
+}
+function renderCoin(){
+  $("coinLbl").textContent=S.coin;
+  renderExchanges();
+  const routes=allRoutes(S.size);
+  const best=routes[0];
+  if(best){
+    $("bestNet").innerHTML=`<span class="${cls(best.pct)}">${fmtPct(best.pct)}</span>`;
+    $("bestRoute").innerHTML=`Buy on <b>${EX[best.buy].name}</b> @ ${fmtP(best.avgBuy)} → Sell on <b>${EX[best.sell].name}</b> @ ${fmtP(best.avgSell)}`;
+    $("bestGap").className="pill "+(best.gap>=0?"pos":"neg"); $("bestGap").textContent="gap "+fmtPct(best.gap);
+    $("bestUsd").className="pill "+cls(best.net); $("bestUsd").textContent=fmtUsd(best.net)+" per trade";
+    const key=best.buy+"|"+best.sell;
+    if(best.pct>0){ if(S.bestKey!==key||!S.bestSince){S.bestKey=key;S.bestSince=Date.now();} }
+    else { S.bestSince=null; S.bestKey=key; }
+    $("bestDur").textContent=S.bestSince?"profitable for "+fmtDur(Date.now()-S.bestSince):"not profitable now";
+    $("bestDur").className="pill "+(S.bestSince?"pos":"gray");
+    $("bestOpen").onclick=()=>openDeal(best.buy,best.sell);
+    $("bestOpen").classList.remove("hide");
+    maybeAlert(`${S.coin}|${key}`, best.pct, `${S.coin}: ${fmtPct(best.pct)} — buy ${EX[best.buy].name}, sell ${EX[best.sell].name}`);
+  }else{
+    $("bestNet").textContent="—";
+    $("bestRoute").textContent=Object.values(S.books).length?`Need ${S.coin} prices from at least 2 exchanges.`:"Loading prices…";
+    $("bestOpen").classList.add("hide");
+  }
+  $("routes").innerHTML=routes.map(r=>`<tr class="click" data-buy="${r.buy}" data-sell="${r.sell}">
+      <td>${EX[r.buy].name} → ${EX[r.sell].name}</td>
+      <td class="r ${cls(r.gap)}">${fmtPct(r.gap)}</td>
+      <td class="r ${cls(r.pct)}"><b>${fmtPct(r.pct)}</b></td>
+      <td class="r ${cls(r.net)}">${fmtUsd(r.net)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">Waiting for prices…</td></tr>`;
+  renderSpark();
+}
+let lastScan=null;
+function renderScan(){
+  if(!lastScan) return;
+  const {rows,st}=lastScan;
+  const bad=Object.entries(st).filter(([k,v])=>v!=="ok").map(([k])=>EX[k].name);
+  const now=Date.now();
+  $("scanRows").innerHTML=(bad.length?`<tr><td colspan="4" class="small muted">Not available in scanner: ${bad.join(", ")}</td></tr>`:"")+
+    (rows.map(r=>`<tr class="click" data-coin="${esc(r.base)}" data-buy="${r.buy}" data-sell="${r.sell}">
+      <td><b>${esc(r.base)}</b></td>
+      <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><span class="muted">gap ${fmtPct(r.gap)}</span></td>
+      <td class="r ${cls(r.net)}"><b>${fmtPct(r.net)}</b></td>
+      <td class="r small">${S.scanSeen[r.key]?fmtDur(now-S.scanSeen[r.key]):"—"}</td></tr>`).join("")
+     ||`<tr><td colspan="4" class="muted">No gaps above zero right now.</td></tr>`);
+  const top=rows[0];
+  if(top) maybeAlert("scan|"+top.key, top.net, `Scanner: ${top.base} ${fmtPct(top.net)} — buy ${EX[top.buy].name}, sell ${EX[top.sell].name}`);
+}
+function render(){
+  if(S.tab==="coin") renderCoin();
+  if(S.deal) renderDeal();
+}
+
+/* ============================ DEAL WINDOW ============================ */
+function openDeal(buy,sell){
+  unlockAudio();
+  const ch=cheapestChain();
+  S.deal={buy,sell,mode:"prefunded",size:S.size,wfee:ch?ch.fee:0,wfeeTouched:false};
+  $("deal").classList.remove("hide");
+  document.body.style.overflow="hidden";
+  buildDeal(); renderDeal();
+}
+function closeDeal(){ S.deal=null; $("deal").classList.add("hide"); document.body.style.overflow=""; }
+function buildDeal(){
+  const d=S.deal, c=S.coin;
+  $("dealSheet").innerHTML=`
+    <div class="row" style="justify-content:space-between">
+      <h2>${esc(c)}/USDT deal</h2>
+      <button class="btn light sm" id="dClose">✕ Close</button>
+    </div>
+    <div class="route" style="margin-top:6px">Buy on <b>${EX[d.buy].name}</b> → Sell on <b>${EX[d.sell].name}</b></div>
+
+    <div class="sec">
+      <div class="toggle">
+        <button class="btn ${d.mode==="prefunded"?"":"light"} sm" data-mode="prefunded">Pre-funded</button>
+        <button class="btn ${d.mode==="transfer"?"":"light"} sm" data-mode="transfer">With transfer</button>
+      </div>
+      <div class="muted small" style="margin-top:8px" id="dModeTxt"></div>
+    </div>
+
+    <div class="sec">
+      <h4>Calculator</h4>
+      <div class="row">
+        <label class="f">Trade size (USDT)<input id="dSize" type="number" inputmode="decimal" value="${d.size}"></label>
+        <label class="f">${EX[d.buy].name} fee %<input id="dFa" type="number" inputmode="decimal" step="0.01" value="${S.fees[d.buy]}"></label>
+        <label class="f">${EX[d.sell].name} fee %<input id="dFb" type="number" inputmode="decimal" step="0.01" value="${S.fees[d.sell]}"></label>
+        <label class="f" id="dWfeeWrap">Withdrawal fee (${esc(c)})<input id="dWfee" type="number" inputmode="decimal" step="any" value="${d.wfee}"></label>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="result" id="dRes"></div>
+        <div class="result" id="dRes2" style="background:#f8fbff"></div>
+      </div>
+    </div>
+
+    <div class="sec"><h4>Prices</h4><div id="dPrices"></div></div>
+    <div class="sec"><h4>How big can you go?</h4><div id="dDepth"></div></div>
+    <div class="sec"><h4>Network &amp; transfer (${esc(c)})</h4><div id="dNet"></div></div>
+    <div class="sec"><h4>Before you trade</h4>
+      <ol class="steps">
+        <li>Check the <b>contract address</b> of ${esc(c)} is the same on both exchanges.</li>
+        <li>Check deposits of ${esc(c)} are <b>open on ${EX[d.sell].name}</b> and withdrawals <b>open on ${EX[d.buy].name}</b>, on the same network.</li>
+        <li>Buy ${esc(c)} on ${EX[d.buy].name} with a market or limit order.</li>
+        <li id="dStep4">Withdraw to your ${EX[d.sell].name} deposit address (copy it from the deposit page, include memo/tag if asked).</li>
+        <li>Sell on ${EX[d.sell].name} as soon as the coins arrive.</li>
+      </ol>
+      <div class="links" style="margin-top:12px">
+        <a class="btn sm" href="${EX[d.buy].trade(c)}" target="_blank" rel="noopener">Open ${EX[d.buy].name} ↗</a>
+        <a class="btn sm" href="${EX[d.sell].trade(c)}" target="_blank" rel="noopener">Open ${EX[d.sell].name} ↗</a>
+      </div>
+    </div>
+    <div class="sec warn">Prices move every second. A profit shown here is not guaranteed — confirm prices on the exchange before you place the order.</div>`;
+  $("dClose").onclick=closeDeal;
+  $("dealSheet").querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{ d.mode=b.dataset.mode; buildDeal(); renderDeal(); });
+  $("dSize").oninput=e=>{ d.size=Math.max(1,+e.target.value||0); renderDeal(); };
+  $("dFa").oninput=e=>{ S.fees[d.buy]=+e.target.value||0; saveSettings(); renderDeal(); };
+  $("dFb").oninput=e=>{ S.fees[d.sell]=+e.target.value||0; saveSettings(); renderDeal(); };
+  $("dWfee").oninput=e=>{ d.wfee=+e.target.value||0; d.wfeeTouched=true; renderDeal(); };
+}
+function renderDeal(){
+  const d=S.deal; if(!d||!$("dRes")) return;
+  const c=S.coin;
+  const transfer=d.mode==="transfer";
+  if(!d.wfeeTouched){ const ch=cheapestChain(); if(ch&&$("dWfee")&&document.activeElement!==$("dWfee")){ d.wfee=ch.fee; $("dWfee").value=ch.fee; } }
+  $("dWfeeWrap").classList.toggle("hide",!transfer);
+  $("dStep4").classList.toggle("hide",!transfer);
+  $("dModeTxt").textContent=transfer
+    ? `You buy on ${EX[d.buy].name}, send the coins to ${EX[d.sell].name}, then sell. Slower: the price can change while coins travel.`
+    : `You already hold USDT on ${EX[d.buy].name} and ${c} on ${EX[d.sell].name}. You buy and sell at the same moment — no transfer, lowest risk.`;
+
+  const r=calcRoute(d.buy,d.sell,d.size,transfer?d.wfee:null);
+  if(!r){ $("dRes").innerHTML=`<div class="muted">Waiting for order books…</div>`; $("dRes2").innerHTML=""; return; }
+  const net=transfer?r.tNet:r.net, pct=transfer?r.tPct:r.pct, out=transfer?r.tOut:r.out;
+  $("dRes").className="result "+cls(net);
+  $("dRes").innerHTML=`<div class="small muted">Net profit</div>
+    <div class="big ${cls(net)}">${fmtUsd(net)}</div>
+    <div class="${cls(pct)}"><b>${fmtPct(pct)}</b> per trade</div>`;
+  const tradeFees=r.spent*r.feeA + (r.avgSell||0)*r.qtyNet*r.feeB;
+  $("dRes2").innerHTML=`<div class="small muted">Breakdown</div>
+    <div class="kv"><span>You spend</span><b>$${fmtNum(r.spent,2)}</b></div>
+    <div class="kv"><span>You get back</span><b>$${fmtNum(out,2)}</b></div>
+    <div class="kv"><span>Coins bought</span><b>${fmtNum(r.qtyNet,4)}</b></div>
+    ${transfer?`<div class="kv"><span>After withdrawal</span><b>${fmtNum(r.tQty,4)}</b></div>`:""}
+    <div class="kv"><span>Trading fees</span><b>≈$${fmtNum(tradeFees,2)}</b></div>
+    ${transfer?`<div class="kv"><span>Withdrawal fee</span><b>≈$${fmtNum(d.wfee*(r.avgSell||0),2)}</b></div>`:""}`;
+
+  $("dPrices").innerHTML=`<table>
+      <tr><th></th><th class="r">${EX[d.buy].name} (buy)</th><th class="r">${EX[d.sell].name} (sell)</th></tr>
+      <tr><td>Top price</td><td class="r">${fmtP(r.topAsk)}</td><td class="r">${fmtP(r.topBid)}</td></tr>
+      <tr><td>Your avg price</td><td class="r">${fmtP(r.avgBuy)}</td><td class="r">${fmtP(r.avgSell)}</td></tr>
+      <tr><td>Gap (top)</td><td colspan="2" class="r ${cls(r.gap)}"><b>${fmtPct(r.gap)}</b></td></tr>
+    </table>
+    ${!r.fullBuy||!r.fullSell?`<div class="warn" style="margin-top:8px">The order book is too thin for $${d.size}. Try a smaller size.</div>`:""}`;
+
+  const m=maxProfitableSize(d.buy,d.sell);
+  $("dDepth").innerHTML=m.maxSize
+    ? `<div class="kv"><span>Largest size still profitable (pre-funded)</span><b class="pos">$${m.maxSize.size.toLocaleString()} → ${fmtUsd(m.maxSize.net)}</b></div>
+       <div class="kv"><span>Size with the most $ profit</span><b class="pos">$${m.bestUsd.size.toLocaleString()} → ${fmtUsd(m.bestUsd.net)}</b></div>
+       <div class="muted small">Bigger orders eat into worse prices in the order book.</div>`
+    : `<div class="muted">Not profitable at any size right now (fees and spread are bigger than the gap).</div>`;
+
+  const ci=S.coinInfo;
+  let netHtml="";
+  if(!ci) netHtml=`<div class="muted">Loading network data…</div>`;
+  else if(!ci.chains.length) netHtml=`<div class="muted">No network data for ${esc(c)} on Bitget.</div>`;
+  else{
+    const cheap=cheapestChain();
+    netHtml=ci.chains.slice().sort((a,b)=>a.fee-b.fee).map(x=>`<div class="net ${cheap&&x.chain===cheap.chain?"best":""}">
+      <div class="row" style="justify-content:space-between"><b>${esc(x.chain)}</b>
+        ${cheap&&x.chain===cheap.chain?`<span class="pill pos">cheapest open</span>`:""}</div>
+      <div class="kv"><span>Withdrawals</span><b class="${x.withdraw?"pos":"neg"}">${x.withdraw?"open":"closed"}</b></div>
+      <div class="kv"><span>Deposits</span><b class="${x.deposit?"pos":"neg"}">${x.deposit?"open":"closed"}</b></div>
+      <div class="kv"><span>Withdrawal fee</span><b>${fmtNum(x.fee,6)} ${esc(c)}${r.avgSell?` (≈$${fmtNum(x.fee*r.avgSell,2)})`:""}</b></div>
+      <div class="kv"><span>Min withdrawal</span><b>${fmtNum(x.minW,4)} ${esc(c)}</b></div>
+      <div class="kv"><span>Confirmations</span><b>${x.confirm||"—"}</b></div>
+      ${x.tag?`<div class="kv"><span>Memo/Tag</span><b class="neg">required</b></div>`:""}
+      ${x.congestion&&x.congestion!=="normal"?`<div class="kv"><span>Network</span><b class="neg">${esc(x.congestion)}</b></div>`:""}
+      ${x.contract?`<div class="small muted" style="word-break:break-all;margin-top:4px">Contract: ${esc(x.contract)}</div>`:""}
+    </div>`).join("");
+    netHtml=`<div class="muted small" style="margin-bottom:8px">Status from Bitget. ${d.buy!=="bitget"||d.sell!=="bitget"?`Check ${[d.buy,d.sell].filter(x=>x!=="bitget").map(x=>EX[x].name).join(" and ")} on their deposit/withdraw pages — they don't share this publicly.`:""}</div>`+netHtml;
+  }
+  $("dNet").innerHTML=netHtml;
+}
+
+/* ============================ ALERTS ============================ */
+let AC=null;
+function unlockAudio(){ try{ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==="suspended") AC.resume(); }catch(e){} }
+function beep(){
+  if(!S.sound) return;
+  try{
+    unlockAudio(); if(!AC) return;
+    const t=AC.currentTime;
+    [0,0.18].forEach((dt,i)=>{
+      const o=AC.createOscillator(), g=AC.createGain();
+      o.type="sine"; o.frequency.value=i?1320:880;
+      g.gain.setValueAtTime(0.0001,t+dt); g.gain.exponentialRampToValueAtTime(0.3,t+dt+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+dt+0.16);
+      o.connect(g).connect(AC.destination); o.start(t+dt); o.stop(t+dt+0.17);
+    });
+  }catch(e){}
+  try{ navigator.vibrate&&navigator.vibrate([120,60,120]); }catch(e){}
+}
+function toast(msg){
+  const el=document.createElement("div"); el.className="toast"; el.textContent="🔔 "+msg;
+  document.body.appendChild(el); setTimeout(()=>el.remove(),5000);
+}
+function maybeAlert(key,pct,msg){
+  if(pct==null||pct*100<S.target) return;
+  const last=S.alerted[key]||0;
+  if(Date.now()-last<120000) return;
+  S.alerted[key]=Date.now(); beep(); toast(msg);
+}
+
+/* ============================ LOOP ============================ */
+let loopTimer=null, scanBusy=false;
+async function tick(){
+  clearTimeout(loopTimer);
+  const t0=Date.now();
+  try{
+    await refreshBooks();
+    const best=allRoutes(S.size)[0];
+    if(best){ S.hist.push({t:Date.now(),net:best.pct}); if(S.hist.length>240) S.hist.shift(); }
+    render();
+    if(S.tab==="scan"&&!scanBusy){
+      scanBusy=true;
+      try{ lastScan=await scanTickers(); renderScan(); }finally{ scanBusy=false; }
+    }
+    const ok=EXS.some(e=>S.books[e]&&!S.books[e].err);
+    $("liveDot").className="dot"+(ok?" on":""); $("liveTxt").textContent=ok?"live · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}):"no data";
+  }catch(e){ $("liveTxt").textContent="error"; }
+  loopTimer=setTimeout(tick, Math.max(1000, S.refresh*1000-(Date.now()-t0)));
+}
+// Bybit updates arrive continuously; redraw at most every 2 s
+setInterval(()=>{ if(S.books.bybit?.live) render(); },2000);
+
+function setCoin(c){
+  c=String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/USDT$/,"");
+  if(!c) return;
+  S.coin=c; S.books={}; S.hist=[]; S.bestSince=null; S.bestKey=null;
+  $("coinIn").value=c; saveSettings(); renderChips(); render();
+  bybitConnect(); loadCoinInfo(); tick();
+}
+function setTab(t){
+  S.tab=t;
+  document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("light",b.dataset.tab!==t));
+  for(const x of ["coin","scan","set"]) $("tab-"+x).classList.toggle("hide",x!==t);
+  if(t==="coin") renderCoin();
+  if(t==="scan"){ renderScan(); if(!scanBusy){ scanBusy=true; scanTickers().then(r=>{lastScan=r;renderScan();}).finally(()=>scanBusy=false);} }
+}
+
+/* ============================ INIT ============================ */
+function init(){
+  loadSettings();
+  $("coinIn").value=S.coin; $("sizeIn").value=S.size; $("targetIn").value=S.target;
+  $("refreshIn").value=String(S.refresh); $("volIn").value=S.minVol; $("maxGapIn").value=S.maxGap;
+  $("soundBtn").textContent="🔔 Sound: "+(S.sound?"ON":"OFF");
+  $("feeInputs").innerHTML=EXS.map(e=>`<label class="f">${EX[e].name}<input type="number" inputmode="decimal" step="0.01" data-fee="${e}" value="${S.fees[e]}"></label>`).join("");
+
+  document.addEventListener("click",e=>{
+    unlockAudio();
+    const tab=e.target.closest("[data-tab]"); if(tab) return setTab(tab.dataset.tab);
+    const chip=e.target.closest("#chips [data-coin]"); if(chip) return setCoin(chip.dataset.coin);
+    const row=e.target.closest("tr.click");
+    if(row){
+      if(row.dataset.coin&&row.dataset.coin!==S.coin){ setCoin(row.dataset.coin); }
+      return openDeal(row.dataset.buy,row.dataset.sell);
+    }
+  });
+  $("deal").addEventListener("click",e=>{ if(e.target.id==="deal") closeDeal(); });
+  $("goBtn").onclick=()=>setCoin($("coinIn").value);
+  $("coinIn").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); setCoin($("coinIn").value); $("coinIn").blur(); } });
+  $("sizeIn").oninput=e=>{ S.size=Math.max(1,+e.target.value||0); saveSettings(); S.hist=[]; render(); };
+  $("targetIn").oninput=e=>{ S.target=+e.target.value||0; saveSettings(); };
+  $("refreshIn").onchange=e=>{ S.refresh=+e.target.value; saveSettings(); tick(); };
+  $("volIn").oninput=e=>{ S.minVol=+e.target.value||0; saveSettings(); };
+  $("maxGapIn").oninput=e=>{ S.maxGap=+e.target.value||100; saveSettings(); };
+  $("feeInputs").addEventListener("input",e=>{ const k=e.target.dataset.fee; if(k){ S.fees[k]=+e.target.value||0; saveSettings(); render(); } });
+  $("soundBtn").onclick=()=>{ S.sound=!S.sound; $("soundBtn").textContent="🔔 Sound: "+(S.sound?"ON":"OFF"); saveSettings(); };
+  $("testSound").onclick=()=>{ const s=S.sound; S.sound=true; beep(); S.sound=s; };
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ if(!BY.ws) bybitConnect(); tick(); } });
+
+  renderChips();
+  setCoin(S.coin);
+}
+init();
+</script>
+</body>
+</html>
