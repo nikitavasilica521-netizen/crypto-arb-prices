@@ -461,11 +461,11 @@ async function scanTickers(){
       for(const t of j.data||[]){ if(!t.instId.endsWith("-USDT")) continue; put("okx",t.instId.slice(0,-5),+t.bidPx,+t.askPx,+t.volCcy24h); }
       st.okx="ok";
     }).catch(()=>st.okx="err"),
-    getJSON(rel("https://api.mexc.com/api/v3/ticker/24hr"),12000).then(j=>{
+    getJSON(rel("https://api.mexc.com/api/v3/ticker/24hr"),20000).then(j=>{
       for(const t of j||[]){ if(!t.symbol.endsWith("USDT")) continue; put("mexc",t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume); }
       st.mexc="ok";
     }).catch(()=>st.mexc="err"),
-    getJSON(rel("https://api.kucoin.com/api/v1/market/allTickers"),12000).then(j=>{
+    getJSON(rel("https://api.kucoin.com/api/v1/market/allTickers"),20000).then(j=>{
       for(const t of j.data?.ticker||[]){ if(!t.symbol.endsWith("-USDT")) continue; put("kucoin",t.symbol.slice(0,-5),+t.buy,+t.sell,+t.volValue); }
       st.kucoin="ok";
     }).catch(()=>st.kucoin="err"),
