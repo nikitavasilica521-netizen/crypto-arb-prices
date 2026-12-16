@@ -94,6 +94,12 @@
   .net{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;font-size:13px}
   .net.best{border-color:var(--blue2);background:#f5f9ff}
   .toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .toggle3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .netline{display:inline-block;margin-top:4px;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;line-height:1.35}
+  .netline.ok{background:var(--green-bg);color:#166534}
+  .netline.partial{background:#fef9c3;color:#854d0e}
+  .netline.closed{background:var(--red-bg);color:#991b1b}
+  .netline.unknown,.netline.mismatch{background:var(--soft);color:var(--muted)}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:80;background:var(--green);color:#fff;
     padding:12px 16px;border-radius:14px;font-weight:700;box-shadow:0 10px 30px rgba(22,163,74,.4);max-width:92vw;text-align:center}
   a{color:var(--blue)}
@@ -168,7 +174,13 @@
           <input id="maxGapIn" type="number" inputmode="decimal" value="20">
         </label>
       </div>
-      <div class="muted small" style="margin-top:8px">Uses the top price only. Tap a row to check it against the real order book.</div>
+      <div class="small" style="margin:12px 0 6px;font-weight:700">Networks (deposit / withdraw)</div>
+      <div class="toggle3" id="netFilter">
+        <button class="btn sm" data-nf="ok">✅ Open only</button>
+        <button class="btn light sm" data-nf="notclosed">Hide closed</button>
+        <button class="btn light sm" data-nf="all">Show all</button>
+      </div>
+      <div class="muted small" id="netInfo" style="margin-top:8px">Uses the top price only. Tap a row to check it against the real order book.</div>
     </div>
     <div class="card">
       <table>
@@ -233,7 +245,7 @@ const SIZES = [100,250,500,1000,2500,5000,10000,25000,50000];
 const S = {
   coin:"TRX", size:500, target:0.8, refresh:15, sound:true,
   fees:{binance:0.1, bitget:0.1, okx:0.1, bybit:0.1, mexc:0.1, kucoin:0.1},
-  minVol:100000, maxGap:20,
+  minVol:100000, maxGap:20, netFilter:"ok",
   books:{},          // ex -> {bids:[[p,q]], asks:[[p,q]], ts, err}
   coinInfo:null,     // {bitget:[chains], kucoin:[chains]} network info for current coin
   hist:[],           // [{t, net}] for best route of current coin
@@ -246,14 +258,14 @@ const S = {
 function loadSettings(){
   try{
     const s = JSON.parse(localStorage.getItem("arbSettings")||"{}");
-    for(const k of ["coin","size","target","refresh","sound","minVol","maxGap"]) if(s[k]!==undefined) S[k]=s[k];
+    for(const k of ["coin","size","target","refresh","sound","minVol","maxGap","netFilter"]) if(s[k]!==undefined) S[k]=s[k];
     if(s.fees) Object.assign(S.fees, s.fees);
   }catch(e){}
 }
 function saveSettings(){
   try{
     localStorage.setItem("arbSettings", JSON.stringify({coin:S.coin,size:S.size,target:S.target,refresh:S.refresh,
-      sound:S.sound,fees:S.fees,minVol:S.minVol,maxGap:S.maxGap}));
+      sound:S.sound,fees:S.fees,minVol:S.minVol,maxGap:S.maxGap,netFilter:S.netFilter}));
   }catch(e){}
 }
 
@@ -413,26 +425,78 @@ function bybitClose(){
   if(BY.ws){ const w=BY.ws; BY.ws=null; try{w.close()}catch(e){} }
 }
 
-/* Network / withdrawal info (public on Bitget and KuCoin) */
+/* Network / withdrawal info (public on Bitget and KuCoin)
+   Bitget: one small request per coin (cached 5 min). KuCoin: one list of all coins (cached 15 min) to stay under its rate limit. */
+const NET={}; const NET_TTL=5*60000; const NET_SRC=["bitget","kucoin"];
+const KC={t:0,map:null,p:null};
+function kcChains(x){ return (x.chains||[]).map(c=>({
+  chain:c.chainName, withdraw:!!c.isWithdrawEnabled, deposit:!!c.isDepositEnabled,
+  fee:+(c.withdrawalMinFee??c.withdrawMinFee??0), minW:+(c.withdrawalMinSize??c.withdrawMinSize??0),
+  confirm:c.confirms, tag:!!c.needTag, contract:c.contractAddress, congestion:null})); }
+async function kucoinAll(){
+  if(KC.map&&Date.now()-KC.t<15*60000) return KC.map;
+  if(KC.p) return KC.p;
+  KC.p=getJSON(rel("https://api.kucoin.com/api/v3/currencies"),25000).then(j=>{
+    if(j.code!=="200000"||!Array.isArray(j.data)) throw new Error("kucoin list");
+    const m={}; for(const x of j.data) m[x.currency]=kcChains(x);
+    KC.map=m; KC.t=Date.now(); return m;
+  }).catch(()=>KC.map).finally(()=>{KC.p=null;});
+  return KC.p;
+}
+async function fetchNetInfo(c){
+  const hit=NET[c];
+  if(hit&&hit.info&&Date.now()-hit.t<NET_TTL&&(hit.info.kucoin!==undefined||KC.map===null)) return hit.info;
+  if(hit&&hit.p) return hit.p;
+  const p=(async()=>{
+    const info={};
+    await Promise.all([
+      getJSON(`https://api.bitget.com/api/v2/spot/public/coins?coin=${c}`).then(j=>{
+        if(j.code!=="00000") return;
+        const d=j.data&&j.data[0]; if(!d) return;
+        info.bitget=(d.chains||[]).map(x=>({
+          chain:x.chain, withdraw:x.withdrawable==="true", deposit:x.rechargeable==="true",
+          fee:+x.withdrawFee + +(x.extraWithdrawFee||0), minW:+x.minWithdrawAmount,
+          confirm:+x.withdrawConfirm, tag:x.needTag==="true", contract:x.contractAddress, congestion:x.congestion}));
+      }).catch(()=>{}),
+      kucoinAll().then(m=>{ if(m&&m[c]) info.kucoin=m[c]; }).catch(()=>{}),
+    ]);
+    NET[c]={t:Date.now(),info};
+    return info;
+  })();
+  NET[c]={t:hit?.t||0,p,info:hit?.info};
+  return p;
+}
 async function loadCoinInfo(){
   const c=S.coin; S.coinInfo=null;
-  const info={};
-  await Promise.all([
-    getJSON(`https://api.bitget.com/api/v2/spot/public/coins?coin=${c}`).then(j=>{
-      const d=j.data&&j.data[0];
-      info.bitget=(d?.chains||[]).map(x=>({
-        chain:x.chain, withdraw:x.withdrawable==="true", deposit:x.rechargeable==="true",
-        fee:+x.withdrawFee + +(x.extraWithdrawFee||0), minW:+x.minWithdrawAmount,
-        confirm:+x.withdrawConfirm, tag:x.needTag==="true", contract:x.contractAddress, congestion:x.congestion}));
-    }).catch(()=>{}),
-    getJSON(rel(`https://api.kucoin.com/api/v3/currencies/${c}`)).then(j=>{
-      info.kucoin=(j.data?.chains||[]).map(x=>({
-        chain:x.chainName, withdraw:!!x.isWithdrawEnabled, deposit:!!x.isDepositEnabled,
-        fee:+(x.withdrawalMinFee??x.withdrawMinFee??0), minW:+(x.withdrawalMinSize??x.withdrawMinSize??0),
-        confirm:x.confirms, tag:!!x.needTag, contract:x.contractAddress, congestion:null}));
-    }).catch(()=>{}),
-  ]);
-  if(c===S.coin) S.coinInfo=info;
+  const info=await fetchNetInfo(c);
+  if(c===S.coin){ S.coinInfo=info; render(); }
+}
+const NET_ALIAS={ARBITRUMONE:"ARBITRUM",ARB:"ARBITRUM",ETH:"ERC20",ETHEREUM:"ERC20",BSC:"BEP20",BNBSMARTCHAIN:"BEP20",
+  TRX:"TRC20",TRON:"TRC20",SOLANA:"SOL",SPL:"SOL",POLYGONPOS:"POLYGON",MATIC:"POLYGON",AVAXCCHAIN:"AVAXC",
+  OP:"OPTIMISM",APTOS:"APT",NEARPROTOCOL:"NEAR",CARDANO:"ADA",ELROND:"EGLD",MULTIVERSX:"EGLD",ZKSYNCERA:"ZKSYNC"};
+function normNet(n){ const k=String(n||"").toUpperCase().replace(/[^A-Z0-9]/g,""); return NET_ALIAS[k]||k; }
+function routeStatus(coin,buy,sell){
+  const info=NET[coin]?.info;
+  const W=NET_SRC.includes(buy)?info?.[buy]:undefined, D=NET_SRC.includes(sell)?info?.[sell]:undefined;
+  const kW=Array.isArray(W), kD=Array.isArray(D);
+  const wOpen=kW?W.filter(x=>x.withdraw):[], dOpen=kD?D.filter(x=>x.deposit):[];
+  if(kW&&!wOpen.length) return {s:"closed", txt:`⛔ Withdrawals closed on ${EX[buy].name}`};
+  if(kD&&!dOpen.length) return {s:"closed", txt:`⛔ Deposits closed on ${EX[sell].name}`};
+  if(kW&&kD){
+    const dSet=new Set(dOpen.map(x=>normNet(x.chain)));
+    const common=[...new Set(wOpen.map(x=>normNet(x.chain)).filter(n=>dSet.has(n)))];
+    if(common.length) return {s:"ok", txt:`✅ Open: ${common.join(", ")}`, nets:common};
+    return {s:"mismatch", txt:`⚠️ Open on both, but on different networks — check`};
+  }
+  if(kW) return {s:"partial", txt:`🟡 ${EX[buy].name} withdraw open (${[...new Set(wOpen.map(x=>x.chain))].join(", ")}) · check ${EX[sell].name} deposit`};
+  if(kD) return {s:"partial", txt:`🟡 ${EX[sell].name} deposit open (${[...new Set(dOpen.map(x=>x.chain))].join(", ")}) · check ${EX[buy].name} withdraw`};
+  if(info===undefined&&(NET_SRC.includes(buy)||NET_SRC.includes(sell))) return {s:"unknown", txt:"… checking networks"};
+  return {s:"unknown", txt:`❓ Check ${EX[buy].name} withdraw & ${EX[sell].name} deposit yourself`};
+}
+function passesNetFilter(st){
+  if(S.netFilter==="all") return true;
+  if(S.netFilter==="ok") return st.s==="ok";
+  return st.s!=="closed";
 }
 function cheapestChain(ex){
   const ci=S.coinInfo||{};
@@ -494,7 +558,10 @@ async function scanTickers(){
   }
   S.scanSeen=seenNow;
   rows.sort((x,y)=>y.net-x.net);
-  return {rows:rows.slice(0,40),st};
+  const top=rows.slice(0,120);
+  const coins=[...new Set(top.filter(r=>NET_SRC.includes(r.buy)||NET_SRC.includes(r.sell)).map(r=>r.base))].slice(0,40);
+  await kucoinAll(); for(let i=0;i<coins.length;i+=4) await Promise.all(coins.slice(i,i+4).map(c=>fetchNetInfo(c).catch(()=>{})));
+  return {rows:top,st};
 }
 
 /* ============================ RENDER ============================ */
@@ -544,6 +611,8 @@ function renderCoin(){
     else { S.bestSince=null; S.bestKey=key; }
     $("bestDur").textContent=S.bestSince?"profitable for "+fmtDur(Date.now()-S.bestSince):"not profitable now";
     $("bestDur").className="pill "+(S.bestSince?"pos":"gray");
+    const bns=routeStatus(S.coin,best.buy,best.sell);
+    $("bestRoute").innerHTML+=`<br><span class="netline ${bns.s}">${esc(bns.txt)}</span>`;
     $("bestOpen").onclick=()=>openDeal(best.buy,best.sell);
     $("bestOpen").classList.remove("hide");
     maybeAlert(`${S.coin}|${key}`, best.pct, `${S.coin}: ${fmtPct(best.pct)} — buy ${EX[best.buy].name}, sell ${EX[best.sell].name}`);
@@ -552,11 +621,11 @@ function renderCoin(){
     $("bestRoute").textContent=Object.values(S.books).length?`Need ${S.coin} prices from at least 2 exchanges.`:"Loading prices…";
     $("bestOpen").classList.add("hide");
   }
-  $("routes").innerHTML=routes.map(r=>`<tr class="click" data-buy="${r.buy}" data-sell="${r.sell}">
-      <td>${EX[r.buy].name} → ${EX[r.sell].name}</td>
+  $("routes").innerHTML=routes.map(r=>{ const ns=routeStatus(S.coin,r.buy,r.sell); return `<tr class="click" data-buy="${r.buy}" data-sell="${r.sell}">
+      <td>${EX[r.buy].name} → ${EX[r.sell].name}<br><span class="netline ${ns.s}">${esc(ns.txt)}</span></td>
       <td class="r ${cls(r.gap)}">${fmtPct(r.gap)}</td>
       <td class="r ${cls(r.pct)}"><b>${fmtPct(r.pct)}</b></td>
-      <td class="r ${cls(r.net)}">${fmtUsd(r.net)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">Waiting for prices…</td></tr>`;
+      <td class="r ${cls(r.net)}">${fmtUsd(r.net)}</td></tr>`;}).join("")||`<tr><td colspan="4" class="muted">Waiting for prices…</td></tr>`;
   renderSpark();
 }
 let lastScan=null;
@@ -565,14 +634,25 @@ function renderScan(){
   const {rows,st}=lastScan;
   const bad=Object.entries(st).filter(([k,v])=>v!=="ok").map(([k])=>EX[k].name);
   const now=Date.now();
+  const cnt={ok:0,partial:0,closed:0,unknown:0,mismatch:0};
+  const shown=[];
+  for(const r of rows){
+    if(r.net<=0) continue;
+    const ns=routeStatus(r.base,r.buy,r.sell); cnt[ns.s]++;
+    if(passesNetFilter(ns)&&shown.length<40) shown.push({...r,ns});
+  }
+  const hidden=(S.netFilter==="ok"?cnt.partial+cnt.unknown+cnt.mismatch+cnt.closed:S.netFilter==="notclosed"?cnt.closed:0);
+  $("netInfo").innerHTML=`<b class="pos">✅ ${cnt.ok} open</b> · <span style="color:#854d0e">🟡 ${cnt.partial} half-checked</span> · <span class="neg">⛔ ${cnt.closed} closed</span> · ❓ ${cnt.unknown+cnt.mismatch} unknown`+
+    (hidden?` — <b>${hidden} hidden</b>`:"")+
+    `<br>Network status is checked on Bitget and KuCoin. Binance, OKX, Bybit and MEXC don't share it publicly, so deals using only those show as unknown.`;
   $("scanRows").innerHTML=(bad.length?`<tr><td colspan="4" class="small muted">Not available in scanner: ${bad.join(", ")}</td></tr>`:"")+
-    (rows.map(r=>`<tr class="click" data-coin="${esc(r.base)}" data-buy="${r.buy}" data-sell="${r.sell}">
+    (shown.map(r=>`<tr class="click" data-coin="${esc(r.base)}" data-buy="${r.buy}" data-sell="${r.sell}">
       <td><b>${esc(r.base)}</b></td>
-      <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><b>$${fmtP(r.ask)} → $${fmtP(r.bid)}</b><br><span class="muted">gap ${fmtPct(r.gap)}</span></td>
+      <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><b>$${fmtP(r.ask)} → $${fmtP(r.bid)}</b><br><span class="muted">gap ${fmtPct(r.gap)}</span><br><span class="netline ${r.ns.s}">${esc(r.ns.txt)}</span></td>
       <td class="r ${cls(r.net)}"><b>${fmtPct(r.net)}</b></td>
       <td class="r small">${S.scanSeen[r.key]?fmtDur(now-S.scanSeen[r.key]):"—"}</td></tr>`).join("")
-     ||`<tr><td colspan="4" class="muted">No gaps above zero right now.</td></tr>`);
-  const top=rows[0];
+     ||`<tr><td colspan="4" class="muted">${S.netFilter==="ok"?"No deals with confirmed open networks right now. Try “Hide closed” to also see deals that can't be checked automatically.":"No gaps above zero right now."}</td></tr>`);
+  const top=shown[0];
   if(top) maybeAlert("scan|"+top.key, top.net, `Scanner: ${top.base} ${fmtPct(top.net)} — buy ${EX[top.buy].name}, sell ${EX[top.sell].name}`);
 }
 function render(){
@@ -809,6 +889,9 @@ function init(){
   $("refreshIn").onchange=e=>{ S.refresh=+e.target.value; saveSettings(); tick(); };
   $("volIn").oninput=e=>{ S.minVol=+e.target.value||0; saveSettings(); };
   $("maxGapIn").oninput=e=>{ S.maxGap=+e.target.value||100; saveSettings(); };
+  const setNF=v=>{ S.netFilter=v; saveSettings(); document.querySelectorAll("#netFilter [data-nf]").forEach(b=>b.classList.toggle("light",b.dataset.nf!==v)); renderScan(); };
+  document.querySelectorAll("#netFilter [data-nf]").forEach(b=>b.onclick=()=>setNF(b.dataset.nf));
+  setNF(S.netFilter||"ok");
   $("feeInputs").addEventListener("input",e=>{ const k=e.target.dataset.fee; if(k){ S.fees[k]=+e.target.value||0; saveSettings(); render(); } });
   $("soundBtn").onclick=()=>{ S.sound=!S.sound; $("soundBtn").textContent="🔔 Sound: "+(S.sound?"ON":"OFF"); saveSettings(); };
   $("testSound").onclick=()=>{ const s=S.sound; S.sound=true; beep(); S.sound=s; };
