@@ -199,8 +199,9 @@
       </div>
     </div>
     <div class="card small muted">
-      Live data: Binance, Bitget, OKX (prices + order books), Bybit (live order book).<br>
-      MEXC and KuCoin block websites from reading prices; they can be added with a small relay server.
+      Live data: Binance, Bitget, OKX, MEXC, KuCoin (prices + order books), Bybit (live order book).<br>
+      MEXC and KuCoin are read through your Cloudflare relay (arb-relay).<br>
+      Network status: Bitget and KuCoin share it publicly; check the others on their deposit/withdraw pages.
     </div>
   </section>
 
@@ -217,7 +218,12 @@ const EX = {
   bitget:{name:"Bitget", fee:0.1, trade:c=>`https://www.bitget.com/spot/${c}USDT`},
   okx:   {name:"OKX",    fee:0.1, trade:c=>`https://www.okx.com/trade-spot/${c.toLowerCase()}-usdt`},
   bybit: {name:"Bybit",  fee:0.1, trade:c=>`https://www.bybit.com/trade/spot/${c}/USDT`},
+  mexc:  {name:"MEXC",   fee:0.1, trade:c=>`https://www.mexc.com/exchange/${c}_USDT`},
+  kucoin:{name:"KuCoin", fee:0.1, trade:c=>`https://www.kucoin.com/trade/${c}-USDT`},
 };
+// Relay (Cloudflare Worker) for exchanges that block websites: MEXC, KuCoin
+const RELAY = "https://arb-relay.nikitavasilica521.workers.dev/?url=";
+const rel = u => RELAY + encodeURIComponent(u);
 const EXS = Object.keys(EX);
 const CHIPS = ["TRX","BTC","ETH","SOL","XRP","DOGE","TON","SUI","PEPE","LTC"];
 const SIZES = [100,250,500,1000,2500,5000,10000,25000,50000];
@@ -225,10 +231,10 @@ const SIZES = [100,250,500,1000,2500,5000,10000,25000,50000];
 /* ============================ STATE ============================ */
 const S = {
   coin:"TRX", size:500, target:0.8, refresh:15, sound:true,
-  fees:{binance:0.1, bitget:0.1, okx:0.1, bybit:0.1},
+  fees:{binance:0.1, bitget:0.1, okx:0.1, bybit:0.1, mexc:0.1, kucoin:0.1},
   minVol:100000, maxGap:20,
   books:{},          // ex -> {bids:[[p,q]], asks:[[p,q]], ts, err}
-  coinInfo:null,     // Bitget chain info for current coin
+  coinInfo:null,     // {bitget:[chains], kucoin:[chains]} network info for current coin
   hist:[],           // [{t, net}] for best route of current coin
   bestKey:null, bestSince:null,
   scanSeen:{},       // key -> first time net>0
@@ -344,9 +350,19 @@ async function bookOkx(c){
   if(j.code!=="0"||!j.data?.length) throw new Error(j.msg||"not listed");
   return {bids:num(j.data[0].bids),asks:num(j.data[0].asks)};
 }
+async function bookMexc(c){
+  const j=await getJSON(rel(`https://api.mexc.com/api/v3/depth?symbol=${c}USDT&limit=50`));
+  if(!j.bids) throw new Error("not listed");
+  return {bids:num(j.bids),asks:num(j.asks)};
+}
+async function bookKucoin(c){
+  const j=await getJSON(rel(`https://api.kucoin.com/api/v1/market/orderbook/level2_100?symbol=${c}-USDT`));
+  if(j.code!=="200000"||!j.data||!j.data.bids) throw new Error("not listed");
+  return {bids:num(j.data.bids),asks:num(j.data.asks)};
+}
 async function refreshBooks(){
   const c=S.coin;
-  const jobs={binance:bookBinance, bitget:bookBitget, okx:bookOkx};
+  const jobs={binance:bookBinance, bitget:bookBitget, okx:bookOkx, mexc:bookMexc, kucoin:bookKucoin};
   await Promise.all(Object.entries(jobs).map(async([ex,fn])=>{
     try{ const b=await fn(c); if(c!==S.coin) return; S.books[ex]={...b,ts:Date.now()}; }
     catch(e){ if(c!==S.coin) return; S.books[ex]={err:shortErr(e),ts:Date.now()}; }
@@ -396,25 +412,35 @@ function bybitClose(){
   if(BY.ws){ const w=BY.ws; BY.ws=null; try{w.close()}catch(e){} }
 }
 
-/* Bitget network / withdrawal info (public) */
+/* Network / withdrawal info (public on Bitget and KuCoin) */
 async function loadCoinInfo(){
   const c=S.coin; S.coinInfo=null;
-  try{
-    const j=await getJSON(`https://api.bitget.com/api/v2/spot/public/coins?coin=${c}`);
-    if(c!==S.coin) return;
-    const d=j.data&&j.data[0];
-    if(!d){ S.coinInfo={chains:[]}; return; }
-    S.coinInfo={chains:(d.chains||[]).map(x=>({
-      chain:x.chain, withdraw:x.withdrawable==="true", deposit:x.rechargeable==="true",
-      fee:+x.withdrawFee + +(x.extraWithdrawFee||0), minW:+x.minWithdrawAmount,
-      confirm:+x.withdrawConfirm, tag:x.needTag==="true", contract:x.contractAddress, congestion:x.congestion
-    }))};
-  }catch(e){ if(c===S.coin) S.coinInfo={chains:[],err:true}; }
+  const info={};
+  await Promise.all([
+    getJSON(`https://api.bitget.com/api/v2/spot/public/coins?coin=${c}`).then(j=>{
+      const d=j.data&&j.data[0];
+      info.bitget=(d?.chains||[]).map(x=>({
+        chain:x.chain, withdraw:x.withdrawable==="true", deposit:x.rechargeable==="true",
+        fee:+x.withdrawFee + +(x.extraWithdrawFee||0), minW:+x.minWithdrawAmount,
+        confirm:+x.withdrawConfirm, tag:x.needTag==="true", contract:x.contractAddress, congestion:x.congestion}));
+    }).catch(()=>{}),
+    getJSON(rel(`https://api.kucoin.com/api/v3/currencies/${c}`)).then(j=>{
+      info.kucoin=(j.data?.chains||[]).map(x=>({
+        chain:x.chainName, withdraw:!!x.isWithdrawEnabled, deposit:!!x.isDepositEnabled,
+        fee:+(x.withdrawalMinFee??x.withdrawMinFee??0), minW:+(x.withdrawalMinSize??x.withdrawMinSize??0),
+        confirm:x.confirms, tag:!!x.needTag, contract:x.contractAddress, congestion:null}));
+    }).catch(()=>{}),
+  ]);
+  if(c===S.coin) S.coinInfo=info;
 }
-function cheapestChain(){
-  const ch=(S.coinInfo?.chains||[]).filter(x=>x.withdraw&&x.deposit);
+function cheapestChain(ex){
+  const ci=S.coinInfo||{};
+  const src = (ex&&ci[ex]&&ci[ex].length) ? ex : (ci.bitget?.length ? "bitget" : (ci.kucoin?.length ? "kucoin" : null));
+  if(!src) return null;
+  const ch=ci[src].filter(x=>x.withdraw);
   if(!ch.length) return null;
-  return ch.reduce((a,b)=>a.fee<=b.fee?a:b);
+  const best=ch.reduce((a,b)=>a.fee<=b.fee?a:b);
+  return {...best, src};
 }
 
 /* ============================ DATA: SCANNER ============================ */
@@ -435,6 +461,14 @@ async function scanTickers(){
       for(const t of j.data||[]){ if(!t.instId.endsWith("-USDT")) continue; put("okx",t.instId.slice(0,-5),+t.bidPx,+t.askPx,+t.volCcy24h); }
       st.okx="ok";
     }).catch(()=>st.okx="err"),
+    getJSON(rel("https://api.mexc.com/api/v3/ticker/24hr"),12000).then(j=>{
+      for(const t of j||[]){ if(!t.symbol.endsWith("USDT")) continue; put("mexc",t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume); }
+      st.mexc="ok";
+    }).catch(()=>st.mexc="err"),
+    getJSON(rel("https://api.kucoin.com/api/v1/market/allTickers"),12000).then(j=>{
+      for(const t of j.data?.ticker||[]){ if(!t.symbol.endsWith("-USDT")) continue; put("kucoin",t.symbol.slice(0,-5),+t.buy,+t.sell,+t.volValue); }
+      st.kucoin="ok";
+    }).catch(()=>st.kucoin="err"),
     getJSON("https://api.bybit.com/v5/market/tickers?category=spot",10000).then(j=>{
       for(const t of j.result?.list||[]){ if(!t.symbol.endsWith("USDT")) continue; put("bybit",t.symbol.slice(0,-4),+t.bid1Price,+t.ask1Price,+t.turnover24h); }
       st.bybit="ok";
@@ -548,7 +582,7 @@ function render(){
 /* ============================ DEAL WINDOW ============================ */
 function openDeal(buy,sell){
   unlockAudio();
-  const ch=cheapestChain();
+  const ch=cheapestChain(buy);
   S.deal={buy,sell,mode:"prefunded",size:S.size,wfee:ch?ch.fee:0,wfeeTouched:false};
   $("deal").classList.remove("hide");
   document.body.style.overflow="hidden";
@@ -614,7 +648,7 @@ function renderDeal(){
   const d=S.deal; if(!d||!$("dRes")) return;
   const c=S.coin;
   const transfer=d.mode==="transfer";
-  if(!d.wfeeTouched){ const ch=cheapestChain(); if(ch&&$("dWfee")&&document.activeElement!==$("dWfee")){ d.wfee=ch.fee; $("dWfee").value=ch.fee; } }
+  if(!d.wfeeTouched){ const ch=cheapestChain(d.buy); if(ch&&$("dWfee")&&document.activeElement!==$("dWfee")){ d.wfee=ch.fee; $("dWfee").value=ch.fee; } }
   $("dWfeeWrap").classList.toggle("hide",!transfer);
   $("dStep4").classList.toggle("hide",!transfer);
   $("dModeTxt").textContent=transfer
@@ -655,22 +689,30 @@ function renderDeal(){
   const ci=S.coinInfo;
   let netHtml="";
   if(!ci) netHtml=`<div class="muted">Loading network data…</div>`;
-  else if(!ci.chains.length) netHtml=`<div class="muted">No network data for ${esc(c)} on Bitget.</div>`;
   else{
-    const cheap=cheapestChain();
-    netHtml=ci.chains.slice().sort((a,b)=>a.fee-b.fee).map(x=>`<div class="net ${cheap&&x.chain===cheap.chain?"best":""}">
-      <div class="row" style="justify-content:space-between"><b>${esc(x.chain)}</b>
-        ${cheap&&x.chain===cheap.chain?`<span class="pill pos">cheapest open</span>`:""}</div>
-      <div class="kv"><span>Withdrawals</span><b class="${x.withdraw?"pos":"neg"}">${x.withdraw?"open":"closed"}</b></div>
-      <div class="kv"><span>Deposits</span><b class="${x.deposit?"pos":"neg"}">${x.deposit?"open":"closed"}</b></div>
-      <div class="kv"><span>Withdrawal fee</span><b>${fmtNum(x.fee,6)} ${esc(c)}${r.avgSell?` (≈$${fmtNum(x.fee*r.avgSell,2)})`:""}</b></div>
-      <div class="kv"><span>Min withdrawal</span><b>${fmtNum(x.minW,4)} ${esc(c)}</b></div>
-      <div class="kv"><span>Confirmations</span><b>${x.confirm||"—"}</b></div>
-      ${x.tag?`<div class="kv"><span>Memo/Tag</span><b class="neg">required</b></div>`:""}
-      ${x.congestion&&x.congestion!=="normal"?`<div class="kv"><span>Network</span><b class="neg">${esc(x.congestion)}</b></div>`:""}
-      ${x.contract?`<div class="small muted" style="word-break:break-all;margin-top:4px">Contract: ${esc(x.contract)}</div>`:""}
-    </div>`).join("");
-    netHtml=`<div class="muted small" style="margin-bottom:8px">Status from Bitget. ${d.buy!=="bitget"||d.sell!=="bitget"?`Check ${[d.buy,d.sell].filter(x=>x!=="bitget").map(x=>EX[x].name).join(" and ")} on their deposit/withdraw pages — they don't share this publicly.`:""}</div>`+netHtml;
+    const srcs=["bitget","kucoin"].filter(x=>ci[x]?.length);
+    const order=[d.buy,d.sell,...srcs].filter((x,i,a)=>srcs.includes(x)&&a.indexOf(x)===i);
+    if(!order.length) netHtml=`<div class="muted">No network data for ${esc(c)}.</div>`;
+    for(const src of order){
+      const ch=ci[src].filter(x=>x.withdraw);
+      const cheap=ch.length?ch.reduce((a,b)=>a.fee<=b.fee?a:b):null;
+      const role=src===d.buy?" — you withdraw from here":src===d.sell?" — you deposit here":" (reference)";
+      netHtml+=`<div class="small" style="margin:10px 0 6px"><b>${EX[src].name}</b><span class="muted">${role}</span></div>`+
+      ci[src].slice().sort((a,b)=>a.fee-b.fee).map(x=>`<div class="net ${cheap&&x.chain===cheap.chain?"best":""}">
+        <div class="row" style="justify-content:space-between"><b>${esc(x.chain)}</b>
+          ${cheap&&x.chain===cheap.chain?`<span class="pill pos">cheapest open</span>`:""}</div>
+        <div class="kv"><span>Withdrawals</span><b class="${x.withdraw?"pos":"neg"}">${x.withdraw?"open":"closed"}</b></div>
+        <div class="kv"><span>Deposits</span><b class="${x.deposit?"pos":"neg"}">${x.deposit?"open":"closed"}</b></div>
+        <div class="kv"><span>Withdrawal fee</span><b>${fmtNum(x.fee,6)} ${esc(c)}${r.avgSell?` (≈$${fmtNum(x.fee*r.avgSell,2)})`:""}</b></div>
+        <div class="kv"><span>Min withdrawal</span><b>${fmtNum(x.minW,4)} ${esc(c)}</b></div>
+        <div class="kv"><span>Confirmations</span><b>${x.confirm||"—"}</b></div>
+        ${x.tag?`<div class="kv"><span>Memo/Tag</span><b class="neg">required</b></div>`:""}
+        ${x.congestion&&x.congestion!=="normal"?`<div class="kv"><span>Network</span><b class="neg">${esc(x.congestion)}</b></div>`:""}
+        ${x.contract?`<div class="small muted" style="word-break:break-all;margin-top:4px">Contract: ${esc(x.contract)}</div>`:""}
+      </div>`).join("");
+    }
+    const missing=[d.buy,d.sell].filter(x=>!srcs.includes(x));
+    if(missing.length) netHtml=`<div class="muted small" style="margin-bottom:4px">${missing.map(x=>EX[x].name).join(" and ")} ${missing.length>1?"don't":"doesn't"} share deposit/withdraw status publicly — check on their deposit/withdraw page.</div>`+netHtml;
   }
   $("dNet").innerHTML=netHtml;
 }
