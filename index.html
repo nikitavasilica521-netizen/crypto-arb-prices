@@ -171,7 +171,7 @@
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>Coin</th><th>Buy → Sell</th><th class="r">Net</th><th class="r">Lasting</th></tr></thead>
+        <thead><tr><th>Coin</th><th>Buy → Sell<br>price per coin</th><th class="r">Net</th><th class="r">Lasting</th></tr></thead>
         <tbody id="scanRows"><tr><td colspan="4" class="muted">Scanning…</td></tr></tbody>
       </table>
     </div>
@@ -567,7 +567,7 @@ function renderScan(){
   $("scanRows").innerHTML=(bad.length?`<tr><td colspan="4" class="small muted">Not available in scanner: ${bad.join(", ")}</td></tr>`:"")+
     (rows.map(r=>`<tr class="click" data-coin="${esc(r.base)}" data-buy="${r.buy}" data-sell="${r.sell}">
       <td><b>${esc(r.base)}</b></td>
-      <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><span class="muted">gap ${fmtPct(r.gap)}</span></td>
+      <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><b>$${fmtP(r.ask)} → $${fmtP(r.bid)}</b><br><span class="muted">gap ${fmtPct(r.gap)}</span></td>
       <td class="r ${cls(r.net)}"><b>${fmtPct(r.net)}</b></td>
       <td class="r small">${S.scanSeen[r.key]?fmtDur(now-S.scanSeen[r.key]):"—"}</td></tr>`).join("")
      ||`<tr><td colspan="4" class="muted">No gaps above zero right now.</td></tr>`);
