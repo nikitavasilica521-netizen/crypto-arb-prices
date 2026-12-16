@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>Grid Bot Demo — $10,000 paper trading</title>
+<style>
+  :root{--blue:#2563eb;--blue2:#3b82f6;--blue-dark:#1e40af;--green:#16a34a;--green-bg:#dcfce7;--red:#dc2626;--red-bg:#fee2e2;
+    --ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--soft:#f1f5f9}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#fff;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  .wrap{max-width:780px;margin:0 auto;padding:12px 12px 60px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px 12px}
+  h1{font-size:20px;margin:0} h1 span{color:var(--blue)}
+  h2{font-size:17px;margin:0 0 4px}
+  .btn{appearance:none;border:none;cursor:pointer;font:inherit;font-weight:700;color:#fff;text-decoration:none;display:inline-block;text-align:center;
+    background:linear-gradient(180deg,var(--blue2),var(--blue));border-radius:12px;padding:11px 16px;
+    box-shadow:0 5px 0 var(--blue-dark),0 8px 16px rgba(37,99,235,.28);transition:transform .06s,box-shadow .06s;-webkit-tap-highlight-color:transparent}
+  .btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--blue-dark),0 3px 6px rgba(37,99,235,.25)}
+  .btn.light{color:var(--blue);background:linear-gradient(180deg,#fff,#eef4ff);border:1px solid #cfe0ff;box-shadow:0 5px 0 #bfd3fb,0 8px 14px rgba(37,99,235,.12)}
+  .btn.light:active{box-shadow:0 1px 0 #bfd3fb}
+  .btn.sm{padding:7px 11px;font-size:13px;border-radius:10px}
+  .btn[disabled]{opacity:.6}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px rgba(15,23,42,.05)}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+  .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .pill.pos{background:var(--green-bg)} .pill.neg{background:var(--red-bg)} .pill.gray{background:var(--soft);color:var(--muted)} .pill.blue{background:#e0ecff;color:var(--blue)}
+  .big{font-size:32px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px}
+  .stat{border:1px solid var(--line);border-radius:12px;padding:10px;background:linear-gradient(180deg,#fff,#f8fbff)}
+  .stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:700}
+  .stat .v{font-size:18px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600;flex:1;min-width:100px}
+  input,select{font:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+  input:focus,select:focus{outline:none;border-color:var(--blue2);box-shadow:0 0 0 3px rgba(59,130,246,.18)}
+  svg.chart{width:100%;height:190px;display:block;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:7px 5px;border-bottom:1px solid var(--line)}
+  td{padding:8px 5px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  td.r,th.r{text-align:right}
+  .ladder{display:flex;flex-direction:column-reverse;gap:3px;margin-top:8px}
+  .rung{display:flex;justify-content:space-between;font-size:12px;padding:5px 8px;border-radius:8px;background:var(--soft)}
+  .rung.hold{background:var(--green-bg)}
+  .rung.now{outline:2px solid var(--blue2)}
+  .hide{display:none!important}
+  .note{background:#f5f9ff;border:1px solid #cfe0ff;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5}
+  .warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:6px}
+  .legend i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  footer{font-size:11px;color:var(--muted);text-align:center;margin-top:20px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Grid Bot <span>Demo</span></h1>
+    <a class="btn light sm" href="./">← Arbitrage</a>
+  </header>
+
+  <div class="tabs">
+    <button class="btn" data-tab="live">Live demo</button>
+    <button class="btn light" data-tab="bt">Backtest</button>
+  </div>
+
+  <!-- LIVE -->
+  <section id="tab-live">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><h2>$10,000 demo · BTC futures</h2><div class="muted small" id="lvSince">Loading…</div></div>
+        <span class="pill gray" id="lvStatus">…</span>
+      </div>
+      <div class="big" id="lvEq" style="margin-top:10px">—</div>
+      <div class="row"><span class="pill gray" id="lvPnl">—</span><span class="pill gray" id="lvHold">—</span></div>
+      <svg class="chart" id="lvChart" viewBox="0 0 600 190" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><i style="background:#16a34a"></i>Bot equity</span><span><i style="background:#94a3b8"></i>Just holding BTC</span></div>
+      <div class="stats" id="lvStats"></div>
+    </div>
+    <div class="card">
+      <h2>Grid right now</h2>
+      <div class="muted small" id="lvGridTxt"></div>
+      <div class="ladder" id="lvLadder"></div>
+    </div>
+    <div class="card">
+      <h2>Recent trades</h2>
+      <table><thead><tr><th>Time</th><th>Side</th><th class="r">Price</th><th class="r">Profit</th></tr></thead><tbody id="lvTrades"></tbody></table>
+    </div>
+  </section>
+
+  <!-- BACKTEST -->
+  <section id="tab-bt" class="hide">
+    <div class="card">
+      <h2>Test the bot on past prices</h2>
+      <div class="muted small" style="margin-bottom:10px">Runs the same rules minute by minute on real past prices from Binance, with fees and funding.</div>
+      <div class="row">
+        <label class="f">Coin<input id="btCoin" value="BTC" autocapitalize="characters" autocomplete="off"></label>
+        <label class="f">Period<select id="btDays"><option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option></select></label>
+        <label class="f">Capital ($)<input id="btCap" type="number" inputmode="decimal" value="10000"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="f">Range ± %<input id="btRange" type="number" inputmode="decimal" value="8"></label>
+        <label class="f">Grid steps<input id="btLevels" type="number" inputmode="numeric" value="20"></label>
+        <label class="f">Leverage<select id="btLev"><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="f">Stop-loss below range %<input id="btStop" type="number" inputmode="decimal" value="4"></label>
+        <label class="f">After stop, wait for trend<select id="btTrend"><option value="24" selected>Yes (24h average)</option><option value="0">No, restart at once</option></select></label>
+      </div>
+      <button class="btn" id="btRun" style="width:100%;margin-top:14px">▶ Run backtest</button>
+      <div class="muted small" id="btProg" style="margin-top:8px"></div>
+    </div>
+    <div class="card hide" id="btRes">
+      <div class="muted small" id="btTitle"></div>
+      <div class="big" id="btEq">—</div>
+      <div class="row"><span class="pill gray" id="btPnl">—</span><span class="pill gray" id="btHold">—</span></div>
+      <svg class="chart" id="btChart" viewBox="0 0 600 190" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><i style="background:#16a34a"></i>Bot equity</span><span><i style="background:#94a3b8"></i>Just holding</span></div>
+      <div class="stats" id="btStats"></div>
+      <div class="note" id="btVerdict" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <div class="card">
+    <h2>How the bot works</h2>
+    <ul class="small" style="line-height:1.6;padding-left:18px;margin:6px 0 0">
+      <li>It sets a price range around the current price (±8%) and splits it into 20 steps.</li>
+      <li>Each time the price drops one step it <b>buys</b>; each time it rises one step it <b>sells</b> that piece for a small profit.</li>
+      <li>If the price falls 4% below the range, it <b>sells everything</b> (stop-loss) and waits until the price is back above its 24-hour average before starting again.</li>
+      <li>If the price rises above the range, it restarts the range higher.</li>
+      <li>Costs included: 0.02% per limit order, 0.05% per market order, and 0.01% funding every 8 hours on open positions.</li>
+    </ul>
+    <div class="warn" style="margin-top:10px">This is a demo with pretend money — no orders are placed anywhere. Grid bots earn in sideways markets and lose in strong down-trends. Past results don't predict future results.</div>
+  </div>
+  <footer>Information only. Not financial advice.</footer>
+</div>
+
+<script src="engine.js"></script>
+<script>
+"use strict";
+const LIVE_URL = "https://grid-demo.nikitavasilica521.workers.dev/";
+const $ = id => document.getElementById(id);
+const money = x => (x<0?"−":"")+"$"+Math.abs(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const sMoney = x => (x>=0?"+":"−")+"$"+Math.abs(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct = x => (x>=0?"+":"−")+Math.abs(x).toFixed(2)+"%";
+const cls = x => x>=0?"pos":"neg";
+const px = p => p>=1000 ? p.toLocaleString("en-US",{maximumFractionDigits:1}) : (p>=1 ? p.toFixed(4) : Number(p.toPrecision(5)).toString());
+const dt = t => new Date(t).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+function dur(ms){ const h=ms/3600000; if(h<1) return Math.round(ms/60000)+" min"; if(h<48) return h.toFixed(1)+" hours"; return (h/24).toFixed(1)+" days"; }
+
+function chart(svg, curve, capital, startPrice){
+  if(!curve||curve.length<2){ svg.innerHTML=`<text x="300" y="95" text-anchor="middle" fill="#94a3b8" font-size="14">Chart fills in as the demo runs</text>`; return; }
+  const eq=curve.map(p=>p[1]), hold=curve.map(p=>capital*(p[2]/startPrice));
+  const all=eq.concat(hold,[capital]); const mn=Math.min(...all), mx=Math.max(...all), rng=(mx-mn)||1;
+  const t0=curve[0][0], t1=curve[curve.length-1][0], tr=(t1-t0)||1;
+  const X=t=>((t-t0)/tr*596+2).toFixed(1), Y=v=>(184-(v-mn)/rng*176).toFixed(1);
+  const line=(arr,col,w)=>`<polyline fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round" points="${curve.map((p,i)=>X(p[0])+","+Y(arr[i])).join(" ")}"/>`;
+  svg.innerHTML=`<line x1="0" x2="600" y1="${Y(capital)}" y2="${Y(capital)}" stroke="#cbd5e1" stroke-dasharray="5 5"/>
+    <text x="4" y="${Math.max(12,Y(capital)-4)}" fill="#94a3b8" font-size="11">start $${capital.toLocaleString()}</text>
+    ${line(hold,"#94a3b8",1.6)}${line(eq,eq[eq.length-1]>=capital?"#16a34a":"#dc2626",2.6)}`;
+}
+function stats(el, s, extra){
+  const items=[
+    ["Grid profit", sMoney(s.gridProfit), "pos"],
+    ["Completed trades", s.roundTrips, ""],
+    ["Open position", s.posQty>0? (s.posQty.toPrecision(3)+" @ "+px(s.posAvg)) : "none", ""],
+    ["Unrealized", sMoney(s.unrealized), cls(s.unrealized)],
+    ["Fees + funding", "−$"+(s.fees+s.funding).toFixed(2), "neg"],
+    ["Max drawdown", "−"+s.maxDDPct.toFixed(2)+"%", "neg"],
+    ["Stop-losses / restarts", s.resets, ""],
+    ...(extra||[])
+  ];
+  el.innerHTML=items.map(([l,v,c])=>`<div class="stat"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`).join("");
+}
+
+/* ---------------- LIVE ---------------- */
+async function loadLive(){
+  try{
+    const r=await fetch(LIVE_URL,{cache:"no-store"}); const d=await r.json();
+    if(d.error) throw new Error(d.error);
+    const s=d.summary, cap=d.config.capital;
+    $("lvSince").textContent=`Started ${dt(d.startT)} · running ${dur(d.lastT-d.startT)} · updated ${dt(d.updatedAt)}`;
+    $("lvStatus").className="pill "+(s.liquidated?"neg":s.paused?"gray":"pos");
+    $("lvStatus").textContent=s.liquidated?"liquidated":s.paused?"paused (waiting for trend)":"running";
+    $("lvEq").innerHTML=`<span class="${cls(s.pnl)}">${money(s.equity)}</span>`;
+    $("lvPnl").className="pill "+cls(s.pnl); $("lvPnl").textContent=`Bot ${sMoney(s.pnl)} (${pct(s.pnlPct)})`;
+    $("lvHold").className="pill gray"; $("lvHold").textContent=`Holding BTC: ${pct(s.holdPct)}`;
+    const curve=d.equityCurve.slice(); if(curve.length && curve[curve.length-1][0]<d.lastT) curve.push([d.lastT,s.equity,s.price]);
+    chart($("lvChart"),curve,cap,s.startPrice);
+    stats($("lvStats"),s,[["BTC price now", "$"+px(s.price), ""],["BTC at start","$"+px(s.startPrice),""]]);
+    // ladder
+    if(s.paused||!d.slots.length){
+      $("lvGridTxt").textContent=`All sold after a stop-loss. Waiting for BTC to rise above its 24-hour average${s.trendAvg?` ($${px(s.trendAvg)})`:""} before starting again.`;
+      $("lvLadder").innerHTML="";
+    }else{
+      $("lvGridTxt").textContent=`Range $${px(d.grid.lower)} – $${px(d.grid.upper)} · green = bought, waiting to sell one step higher · stop-loss below $${px(d.grid.lower*(1-d.config.stopPct/100))}`;
+      $("lvLadder").innerHTML=d.slots.map(sl=>`<div class="rung ${sl.holding?"hold":""} ${s.price>=sl.buy&&s.price<sl.sell?"now":""}">
+        <span>${sl.holding?"✅ holding":"⏳ buy at"} $${px(sl.buy)}</span><span class="muted">sell $${px(sl.sell)}</span></div>`).join("");
+    }
+    $("lvTrades").innerHTML=d.trades.slice(0,30).map(t=>`<tr><td class="small">${dt(t.t)}</td>
+      <td><span class="pill ${t.side==="BUY"?"blue":"pos"}">${t.side}</span>${t.note&&!/grid (buy|sell)/.test(t.note)?`<div class="small muted">${t.note}</div>`:""}</td>
+      <td class="r">$${px(t.price)}</td><td class="r ${t.pnl==null?"":cls(t.pnl)}">${t.pnl==null?"—":sMoney(t.pnl)}</td></tr>`).join("")
+      ||`<tr><td colspan="4" class="muted">No trades yet — waiting for the price to move a step.</td></tr>`;
+  }catch(e){
+    $("lvSince").textContent="Can't reach the demo right now ("+e.message+"). It keeps running — try again in a minute.";
+  }
+}
+
+/* ---------------- BACKTEST ---------------- */
+async function getKlines(sym, interval, start, end, onProg){
+  const out=[]; let t=start;
+  while(t<end){
+    const u=`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${interval}&startTime=${t}&endTime=${end}&limit=1000`;
+    const r=await fetch(u); if(!r.ok) throw new Error(r.status===400?"coin not found on Binance":"HTTP "+r.status);
+    const d=await r.json(); if(!d.length) break;
+    for(const k of d) out.push([k[0],+k[1],+k[2],+k[3],+k[4]]);
+    t=d[d.length-1][0]+1; onProg&&onProg(out.length);
+    if(d.length<1000) break;
+  }
+  return out;
+}
+async function runBacktest(){
+  const coin=$("btCoin").value.toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/USDT$/,"")||"BTC";
+  const days=+$("btDays").value, sym=coin+"USDT";
+  const cfg={capital:+$("btCap").value||10000, rangePct:+$("btRange").value||8, levels:Math.max(2,Math.min(200,+$("btLevels").value||20)),
+    leverage:+$("btLev").value, stopPct:+$("btStop").value||4, trendHours:+$("btTrend").value};
+  const btn=$("btRun"); btn.disabled=true; $("btProg").textContent="Downloading prices…";
+  try{
+    const end=Math.floor(Date.now()/60000)*60000-60000, start=end-days*86400000;
+    const need=days*1440;
+    const warm=await getKlines(sym,"1h",start-60*3600000,start-1);
+    const c=await getKlines(sym,"1m",start,end,n=>$("btProg").textContent=`Downloading prices… ${Math.round(n/need*100)}%`);
+    if(c.length<100) throw new Error("not enough price data");
+    $("btProg").textContent="Simulating…";
+    await new Promise(r=>setTimeout(r,30));
+    const st=GridEngine.create(cfg,c[0][4],c[0][0],warm.map(k=>k[4]));
+    GridEngine.step(st,c.slice(1));
+    const s=GridEngine.summary(st);
+    $("btRes").classList.remove("hide");
+    $("btTitle").textContent=`${coin} · ${dt(c[0][0])} → ${dt(c[c.length-1][0])} · ${cfg.leverage}× · ±${cfg.rangePct}% · ${cfg.levels} steps`;
+    $("btEq").innerHTML=`<span class="${cls(s.pnl)}">${money(s.equity)}</span>`;
+    $("btPnl").className="pill "+cls(s.pnl); $("btPnl").textContent=`Bot ${sMoney(s.pnl)} (${pct(s.pnlPct)})`;
+    $("btHold").className="pill gray"; $("btHold").textContent=`Just holding${cfg.leverage>1?` ${cfg.leverage}×`:""}: ${pct(s.holdPct)}`;
+    const curve=st.equityCurve.slice(); curve.push([st.lastT,s.equity,s.price]);
+    chart($("btChart"),curve,cfg.capital,s.startPrice);
+    stats($("btStats"),s,[[coin+" change",pct((s.price/s.startPrice-1)*100),cls(s.price-s.startPrice)],["Liquidated",s.liquidated?"YES":"no",s.liquidated?"neg":""]]);
+    const coinMove=(s.price/s.startPrice-1)*100;
+    $("btVerdict").innerHTML = s.pnl>=0
+      ? `✅ The bot made <b>${sMoney(s.pnl)}</b> (${pct(s.pnlPct)}) while ${coin} moved ${pct(coinMove)}.`
+      : `❌ The bot lost <b>${money(-s.pnl)}</b> (${pct(s.pnlPct)}) while ${coin} moved ${pct(coinMove)}. `+
+        (s.pnlPct>s.holdPct? `That's better than just holding (${pct(s.holdPct)}), but still a loss — grid bots lose money when the price keeps falling.`:`Holding would have done better here.`);
+    $("btProg").textContent="";
+  }catch(e){ $("btProg").textContent="Error: "+e.message; }
+  btn.disabled=false;
+}
+
+/* ---------------- TABS ---------------- */
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
+  const t=b.dataset.tab;
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("light",x.dataset.tab!==t));
+  $("tab-live").classList.toggle("hide",t!=="live"); $("tab-bt").classList.toggle("hide",t!=="bt");
+});
+$("btRun").onclick=runBacktest;
+loadLive(); setInterval(loadLive,60000);
+</script>
+</body>
+</html>
