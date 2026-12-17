@@ -541,12 +541,13 @@ const SCAN_SRC={
 };
 const LASTGOOD={};
 async function loadSource(ex){
-  for(let attempt=0;attempt<2;attempt++){
+  const tries=ex==="kucoin"?3:2;
+  for(let attempt=0;attempt<tries;attempt++){
     try{ const rows=await SCAN_SRC[ex](); if(rows.length){ LASTGOOD[ex]={t:Date.now(),rows}; return {rows,state:"ok"}; } }
-    catch(e){ if(attempt===0) await new Promise(r=>setTimeout(r,1500)); }
+    catch(e){ if(attempt<tries-1) await new Promise(r=>setTimeout(r,1500+attempt*1000)); }
   }
   const lg=LASTGOOD[ex];
-  if(lg&&Date.now()-lg.t<120000) return {rows:lg.rows,state:"stale"};
+  if(lg&&Date.now()-lg.t<300000) return {rows:lg.rows,state:"stale"};
   return {rows:[],state:"err"};
 }
 async function scanTickers(){
