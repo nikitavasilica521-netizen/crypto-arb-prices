@@ -509,36 +509,54 @@ function cheapestChain(ex){
 }
 
 /* ============================ DATA: SCANNER ============================ */
+/* Scanner price sources. Each returns [[base,bid,ask,vol24hUSDT],...]. One retry; last good data is reused for up to 2 min. */
+const BVOL={t:0,map:{}};
+async function binanceVolumes(){
+  if(Date.now()-BVOL.t<10*60000&&BVOL.t) return BVOL.map;
+  try{
+    const j=await getJSON("https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI",20000);
+    const m={}; for(const t of j||[]) if(t.symbol.endsWith("USDT")) m[t.symbol]=+t.quoteVolume;
+    BVOL.map=m; BVOL.t=Date.now();
+  }catch(e){}
+  return BVOL.map;
+}
+const SCAN_SRC={
+  binance: async()=>{
+    const [bt,vol]=await Promise.all([getJSON("https://data-api.binance.vision/api/v3/ticker/bookTicker",15000), binanceVolumes()]);
+    return (bt||[]).filter(t=>t.symbol.endsWith("USDT")).map(t=>[t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,vol[t.symbol]??0]);
+  },
+  bitget: async()=>(await getJSON("https://api.bitget.com/api/v2/spot/market/tickers",15000)).data
+      .filter(t=>t.symbol.endsWith("USDT")).map(t=>[t.symbol.slice(0,-4),+t.bidPr,+t.askPr,+t.usdtVolume||+t.quoteVolume]),
+  okx: async()=>(await getJSON("https://www.okx.com/api/v5/market/tickers?instType=SPOT",15000)).data
+      .filter(t=>t.instId.endsWith("-USDT")).map(t=>[t.instId.slice(0,-5),+t.bidPx,+t.askPx,+t.volCcy24h]),
+  mexc: async()=>(await getJSON(rel("https://api.mexc.com/api/v3/ticker/24hr"),25000))
+      .filter(t=>t.symbol.endsWith("USDT")).map(t=>[t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume]),
+  kucoin: async()=>{
+    const j=await getJSON(rel("https://api.kucoin.com/api/v1/market/allTickers"),25000);
+    if(j.code!=="200000") throw new Error(j.msg||"kucoin");
+    return j.data.ticker.filter(t=>t.symbol.endsWith("-USDT")).map(t=>[t.symbol.slice(0,-5),+t.buy,+t.sell,+t.volValue]);
+  },
+  bybit: async()=>(await getJSON("https://api.bybit.com/v5/market/tickers?category=spot",15000)).result.list
+      .filter(t=>t.symbol.endsWith("USDT")).map(t=>[t.symbol.slice(0,-4),+t.bid1Price,+t.ask1Price,+t.turnover24h]),
+};
+const LASTGOOD={};
+async function loadSource(ex){
+  for(let attempt=0;attempt<2;attempt++){
+    try{ const rows=await SCAN_SRC[ex](); if(rows.length){ LASTGOOD[ex]={t:Date.now(),rows}; return {rows,state:"ok"}; } }
+    catch(e){ if(attempt===0) await new Promise(r=>setTimeout(r,1500)); }
+  }
+  const lg=LASTGOOD[ex];
+  if(lg&&Date.now()-lg.t<120000) return {rows:lg.rows,state:"stale"};
+  return {rows:[],state:"err"};
+}
 async function scanTickers(){
-  const res={};
+  const res={}, st={}, counts={};
   const put=(ex,base,bid,ask,vol)=>{ if(!(bid>0&&ask>0)) return; (res[base]??={})[ex]={bid,ask,vol}; };
-  const st={};
-  await Promise.all([
-    getJSON("https://data-api.binance.vision/api/v3/ticker/24hr",12000).then(j=>{
-      for(const t of j||[]){ if(!t.symbol.endsWith("USDT")||+t.count===0) continue; put("binance",t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume); }
-      st.binance="ok";
-    }).catch(()=>st.binance="err"),
-    getJSON("https://api.bitget.com/api/v2/spot/market/tickers",10000).then(j=>{
-      for(const t of j.data||[]){ if(!t.symbol.endsWith("USDT")) continue; put("bitget",t.symbol.slice(0,-4),+t.bidPr,+t.askPr,+t.usdtVolume||+t.quoteVolume); }
-      st.bitget="ok";
-    }).catch(()=>st.bitget="err"),
-    getJSON("https://www.okx.com/api/v5/market/tickers?instType=SPOT",10000).then(j=>{
-      for(const t of j.data||[]){ if(!t.instId.endsWith("-USDT")) continue; put("okx",t.instId.slice(0,-5),+t.bidPx,+t.askPx,+t.volCcy24h); }
-      st.okx="ok";
-    }).catch(()=>st.okx="err"),
-    getJSON(rel("https://api.mexc.com/api/v3/ticker/24hr"),20000).then(j=>{
-      for(const t of j||[]){ if(!t.symbol.endsWith("USDT")) continue; put("mexc",t.symbol.slice(0,-4),+t.bidPrice,+t.askPrice,+t.quoteVolume); }
-      st.mexc="ok";
-    }).catch(()=>st.mexc="err"),
-    getJSON(rel("https://api.kucoin.com/api/v1/market/allTickers"),20000).then(j=>{
-      for(const t of j.data?.ticker||[]){ if(!t.symbol.endsWith("-USDT")) continue; put("kucoin",t.symbol.slice(0,-5),+t.buy,+t.sell,+t.volValue); }
-      st.kucoin="ok";
-    }).catch(()=>st.kucoin="err"),
-    getJSON("https://api.bybit.com/v5/market/tickers?category=spot",10000).then(j=>{
-      for(const t of j.result?.list||[]){ if(!t.symbol.endsWith("USDT")) continue; put("bybit",t.symbol.slice(0,-4),+t.bid1Price,+t.ask1Price,+t.turnover24h); }
-      st.bybit="ok";
-    }).catch(()=>st.bybit="err"),
-  ]);
+  await Promise.all(EXS.map(async ex=>{
+    const r=await loadSource(ex); st[ex]=r.state; counts[ex]=r.rows.length;
+    for(const [base,bid,ask,vol] of r.rows) put(ex,base,bid,ask,vol);
+  }));
+  lastCounts=counts;
   const rows=[], now=Date.now(), seenNow={};
   const SKIP=/(\d+[LS]|UP|DOWN|BULL|BEAR)$/;
   for(const [base,per] of Object.entries(res)){
@@ -628,11 +646,12 @@ function renderCoin(){
       <td class="r ${cls(r.net)}">${fmtUsd(r.net)}</td></tr>`;}).join("")||`<tr><td colspan="4" class="muted">Waiting for prices…</td></tr>`;
   renderSpark();
 }
-let lastScan=null;
+let lastScan=null, lastCounts={};
 function renderScan(){
   if(!lastScan) return;
   const {rows,st}=lastScan;
-  const bad=Object.entries(st).filter(([k,v])=>v!=="ok").map(([k])=>EX[k].name);
+  const chips=EXS.map(ex=>{ const v=st[ex]; const n=lastCounts[ex]||0;
+    return `<span class="pill ${v==="ok"?"pos":v==="stale"?"gray":"neg"}" style="margin:2px">${v==="ok"?"✅":v==="stale"?"⏳":"⚠️"} ${EX[ex].name}${v==="err"?" failed":` ${n}`}</span>`; }).join("");
   const now=Date.now();
   const cnt={ok:0,partial:0,closed:0,unknown:0,mismatch:0};
   const shown=[];
@@ -644,8 +663,10 @@ function renderScan(){
   const hidden=(S.netFilter==="ok"?cnt.partial+cnt.unknown+cnt.mismatch+cnt.closed:S.netFilter==="notclosed"?cnt.closed:0);
   $("netInfo").innerHTML=`<b class="pos">✅ ${cnt.ok} open</b> · <span style="color:#854d0e">🟡 ${cnt.partial} half-checked</span> · <span class="neg">⛔ ${cnt.closed} closed</span> · ❓ ${cnt.unknown+cnt.mismatch} unknown`+
     (hidden?` — <b>${hidden} hidden</b>`:"")+
-    `<br>Network status is checked on Bitget and KuCoin. Binance, OKX, Bybit and MEXC don't share it publicly, so deals using only those show as unknown.`;
-  $("scanRows").innerHTML=(bad.length?`<tr><td colspan="4" class="small muted">Not available in scanner: ${bad.join(", ")}</td></tr>`:"")+
+    (S.netFilter==="ok"
+      ? `<br><b>“Open only” shows just Bitget ↔ KuCoin deals</b> — the only two exchanges that publish network status. Tap <b>Hide closed</b> to also see Binance, OKX, Bybit and MEXC deals (check their networks yourself).`
+      : `<br>Network status is checked on Bitget and KuCoin. Binance, OKX, Bybit and MEXC don't publish it, so check those yourself.`);
+  $("scanRows").innerHTML=`<tr><td colspan="4">${chips}</td></tr>`+
     (shown.map(r=>`<tr class="click" data-coin="${esc(r.base)}" data-buy="${r.buy}" data-sell="${r.sell}">
       <td><b>${esc(r.base)}</b></td>
       <td class="small">${EX[r.buy].name} → ${EX[r.sell].name}<br><b>$${fmtP(r.ask)} → $${fmtP(r.bid)}</b><br><span class="muted">gap ${fmtPct(r.gap)}</span><br><span class="netline ${r.ns.s}">${esc(r.ns.txt)}</span></td>
